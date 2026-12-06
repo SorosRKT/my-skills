@@ -1481,6 +1481,623 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
 
 
 # =====================================================================
+# kiểu "wide-karaoke": bìa ngang 16:9 soi bóng mặt nước, lá rơi, tia nắng, bokeh,
+# sóng nhạc thành đường chân trời, lời karaoke tô màu dần theo câu đang hát
+# =====================================================================
+WK_LEAF_COLORS = [(226, 142, 48), (190, 84, 34), (238, 188, 84), (152, 98, 46), (206, 112, 40), (168, 136, 62)]
+
+
+def wk_card(path, w, h, radius, s):
+    """Bìa ngang bo góc + viền sáng mảnh. Trả về (ảnh RGBA, mặt nạ)."""
+    if path and os.path.exists(path):
+        src = Image.open(path).convert("RGB")
+        im = fit_cover(src, w, h)
+        if src.width < w * 0.9:
+            im = im.filter(ImageFilter.UnsharpMask(radius=1.2, percent=60, threshold=2))
+    else:
+        yy, xx = np.mgrid[0:h, 0:w]
+        arr = np.stack([90 + 120 * xx / w, 60 + 50 * yy / h, 30 + 20 * xx / w], -1)
+        im = Image.fromarray(arr.astype(np.uint8))
+        ImageDraw.Draw(im).text((w // 2, h // 2), "COVER", fill=(255, 255, 255), anchor="mm",
+                                font=ImageFont.load_default(h // 6))
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, w - 1, h - 1], radius, fill=255)
+    card = im.convert("RGBA")
+    edge = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(edge).rounded_rectangle([1, 1, w - 2, h - 2], radius, outline=(255, 236, 205, 150),
+                                          width=max(2, int(2 * s)))
+    card.alpha_composite(edge)
+    card.putalpha(mask)
+    return card, mask
+
+
+def wk_leaf(L, color, seed):
+    """Một chiếc lá thu (dọc, cuống ở dưới), vẽ phóng 3 lần rồi thu nhỏ cho mịn."""
+    rng = np.random.default_rng(seed)
+    S = 3
+    n = L * S
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    wide = rng.uniform(0.28, 0.4)
+    lobes = rng.random() < 0.35
+    left, right = [], []
+    for i in range(41):
+        u = i / 40
+        hw = wide * n * math.sin(math.pi * u ** 0.85) ** 0.9
+        if lobes:
+            hw *= 0.8 + 0.35 * abs(math.sin(u * math.pi * 3.5))
+        y = n * 0.92 - u * n * 0.84
+        left.append((n / 2 - hw, y))
+        right.append((n / 2 + hw, y))
+    c = np.array(color, np.float32)
+    d.polygon(left + right[::-1], fill=tuple(int(v) for v in c) + (255,))
+    dark = tuple(int(v * 0.62) for v in c) + (255,)
+    lw = max(1, int(n * 0.022))
+    d.line([(n / 2, n * 0.99), (n / 2, n * 0.12)], fill=dark, width=lw)  # gân chính + cuống
+    for i in range(2, 9):
+        u = i / 10
+        y = n * 0.92 - u * n * 0.84
+        hw = wide * n * math.sin(math.pi * u ** 0.85) ** 0.9 * 0.75
+        for sg in (-1, 1):
+            d.line([(n / 2, y), (n / 2 + sg * hw, y - n * 0.07)], fill=dark[:3] + (150,), width=max(1, lw // 2))
+    # sáng tối nhẹ theo chiều ngang (cho có khối)
+    arr = np.asarray(im, np.float32).copy()
+    xx = np.linspace(-1, 1, n)[None, :, None]
+    arr[..., :3] *= 1.08 - 0.22 * (xx + 1) / 2
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
+    return im.resize((L, L), Image.LANCZOS)
+
+
+def wk_bokeh(W, H, n, seed, s):
+    """Lớp đốm sáng bokeh ấm (đĩa mép rõ), cao 2H để cuộn."""
+    rng = np.random.default_rng(seed)
+    pad = int(160 * s)
+    lay = Image.new("RGBA", (W + 2 * pad, H + 2 * pad), (0, 0, 0, 0))
+    for _ in range(n):
+        r = int(rng.uniform(14, 62) * s)
+        col = (255, int(rng.uniform(170, 225)), int(rng.uniform(90, 150)))
+        a = int(rng.uniform(22, 70))
+        dot = Image.new("RGBA", (r * 2 + 8, r * 2 + 8), (0, 0, 0, 0))
+        dd = ImageDraw.Draw(dot)
+        dd.ellipse([4, 4, 4 + 2 * r, 4 + 2 * r], fill=col + (a,), outline=col + (min(255, int(a * 1.7)),),
+                   width=max(1, int(r * 0.08)))
+        dot = dot.filter(ImageFilter.GaussianBlur(max(1, r * 0.1)))
+        x, y = rng.uniform(0, W), rng.uniform(0, H)
+        for dy in (0, -H, H):
+            px, py = int(x - r + pad), int(y - r + dy + pad)
+            if 0 <= px <= lay.width - dot.width and 0 <= py <= lay.height - dot.height:
+                lay.alpha_composite(dot, (px, py))
+    lay = lay.crop((pad, pad, pad + W, pad + H))
+    tall = Image.new("RGBA", (W, 2 * H), (0, 0, 0, 0))
+    tall.paste(lay, (0, 0))
+    tall.paste(lay, (0, H))
+    return tall
+
+
+def wk_rays(W, H, seed, color):
+    """Tia nắng xiên từ góc trên trái (RGBA, toàn khung)."""
+    rng = np.random.default_rng(seed)
+    w, h = W // 4, H // 4
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    ox, oy = -0.08 * w, -0.35 * h
+    th = np.arctan2(yy - oy, xx - ox)
+    r = np.sqrt((xx - ox) ** 2 + (yy - oy) ** 2) / w
+    v = np.zeros_like(th)
+    for _ in range(7):
+        f, ph = rng.uniform(14, 40), rng.uniform(0, 6.3)
+        v += np.clip(np.sin(th * f + ph), 0, 1) ** 6 * rng.uniform(0.4, 1)
+    v = v / v.max() * np.exp(-r * 1.6) * np.clip((th - 0.15) / 0.3, 0, 1) * np.clip((1.45 - th) / 0.3, 0, 1)
+    a = Image.fromarray(np.clip(v * 255, 0, 255).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(2))
+    im = Image.new("RGBA", (W, H), color + (0,))
+    im.putalpha(a.resize((W, H), Image.BILINEAR))
+    return im
+
+
+def wk_track(text, fnt, spacing, color, glow=None, glow_r=0):
+    """Chữ giãn khoảng cách từng ký tự (hiệu ứng thu dần khoảng cách)."""
+    widths = [fnt.getlength(ch) for ch in text]
+    asc, desc = fnt.getmetrics()
+    pad = int(glow_r * 3) + 2
+    w = int(sum(widths) + spacing * max(0, len(text) - 1)) + 2 * pad
+    m = Image.new("L", (max(1, w), asc + desc + 2 * pad), 0)
+    d = ImageDraw.Draw(m)
+    x = pad
+    for ch, cw in zip(text, widths):
+        d.text((x, pad), ch, font=fnt, fill=255)
+        x += cw + spacing
+    out = Image.new("RGBA", m.size, color + (0,))
+    if glow and glow_r:
+        g = Image.new("RGBA", m.size, glow + (0,))
+        g.putalpha(m.filter(ImageFilter.GaussianBlur(glow_r)).point(lambda v: min(255, int(v * 1.3))))
+        out = g
+        layer = Image.new("RGBA", m.size, color + (0,))
+        layer.putalpha(m)
+        out.alpha_composite(layer)
+    else:
+        out.putalpha(m)
+    return out
+
+
+def build_widekaraoke_scene(cfg, W, H, fps, n_frames):
+    F = cfg["fonts"]
+    s = W / 1920
+    sc = Scene()
+    sc.style = "wide-karaoke"
+    sc.W, sc.H, sc.fps, sc.s = W, H, fps, s
+    sc.n_bars = 48
+    seed = cfg.get("seed", 11)
+    accent = hex_rgb(cfg.get("accent", "#ffb45e"))
+    sc.accent = accent
+    # nền: ảnh bìa (hoặc ảnh nền riêng) nhoè mạnh, chỉnh ấm, dư lề để trôi chậm
+    m = int(80 * s)
+    sc.margin = m
+    src = cfg.get("background") if cfg.get("background") and os.path.exists(cfg["background"]) else cfg.get("cover")
+    if src and os.path.exists(src):
+        bg = fit_cover(Image.open(src).convert("RGB"), W + 2 * m, H + 2 * m)
+    else:
+        bg = Image.new("RGB", (W + 2 * m, H + 2 * m), (60, 40, 25))
+    bg = bg.resize((bg.width // 4, bg.height // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(9 * s))
+    bg = bg.resize((W + 2 * m, H + 2 * m), Image.BICUBIC)
+    arr = np.asarray(bg, np.float32)
+    lum = arr.mean(-1, keepdims=True)
+    warm = np.array([1.12, 0.9, 0.62], np.float32)
+    arr = (lum * 0.55 + arr * 0.45) * warm * cfg.get("background_dim", 0.5)
+    sc.bg_dark = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    sc.bg_bright = Image.fromarray(np.clip(arr * 1.4 + 6, 0, 255).astype(np.uint8))
+    sc.rays = [wk_rays(W, H, seed + i, (255, 214, 150)) for i in range(2)]
+    sc.bokeh = wk_bokeh(W, H, cfg.get("bokeh", 34), seed + 3, s)
+    # lá rơi: 70% sau bìa (nhỏ, nét), 30% trước bìa (to, nhoè như ở gần ống kính)
+    rng = np.random.default_rng(seed + 5)
+    sc.leaves = []
+    for i in range(cfg.get("leaves", 26)):
+        front = i % 10 >= 7
+        z = rng.uniform(0.85, 1.25) if front else rng.uniform(0.35, 0.8)
+        L = max(12, int(rng.uniform(48, 80) * z * s * (1.5 if front else 1)))
+        spr = wk_leaf(L, WK_LEAF_COLORS[i % len(WK_LEAF_COLORS)], seed * 100 + i)
+        if front:
+            spr = spr.filter(ImageFilter.GaussianBlur(3.5 * s))
+        sc.leaves.append({"spr": spr, "front": front, "z": z, "x": rng.uniform(0, W), "y": rng.uniform(0, H),
+                          "vy": rng.uniform(45, 85) * z * s, "amp": rng.uniform(30, 90) * s,
+                          "fs": rng.uniform(0.08, 0.2), "ph": rng.uniform(0, 6.3), "a0": rng.uniform(0, 360),
+                          "spin": rng.uniform(-50, 50), "ff": rng.uniform(0.25, 0.6),
+                          "alpha": 0.95 if front else rng.uniform(0.55, 0.9)})
+    # bìa: 2 cỡ (giữa / góc khi có lời)
+    sc.cw_c = int(cfg.get("card_width", 960) * s)
+    sc.cw_w = int(cfg.get("widget_width", 560) * s)
+    ch_c = sc.cw_c * 9 // 16
+    sc.card_big, sc.card_mask = wk_card(cfg.get("cover"), sc.cw_c, ch_c, int(16 * s), s)
+    sc.card_small = sc.card_big.resize((sc.cw_w, sc.cw_w * 9 // 16), Image.LANCZOS)
+    P = int(70 * s)
+    gl = Image.new("RGBA", (sc.cw_c + 2 * P, ch_c + 2 * P), (0, 0, 0, 0))
+    ImageDraw.Draw(gl).rounded_rectangle([P, P + int(14 * s), P + sc.cw_c, P + ch_c + int(14 * s)], int(18 * s),
+                                        fill=(0, 0, 0, 190))
+    gl = gl.filter(ImageFilter.GaussianBlur(26 * s))
+    rim = Image.new("RGBA", gl.size, (0, 0, 0, 0))
+    ImageDraw.Draw(rim).rounded_rectangle([P - 3, P - 3, P + sc.cw_c + 2, P + ch_c + 2], int(19 * s),
+                                         outline=accent + (110,), width=max(3, int(4 * s)))
+    gl.alpha_composite(rim.filter(ImageFilter.GaussianBlur(9 * s)))
+    sc.card_glow = gl
+    sc.n_slices = 9
+    sc.slice_d = np.random.default_rng(seed + 7).permutation(sc.n_slices) * 0.055
+    # vị trí: 1 = bìa giữa (intro/drop), 0 = bìa góc + lời
+    sc.pos_c = (W / 2, 425 * s)
+    sc.pos_w = (85 * s + sc.cw_w / 2, 75 * s + sc.cw_w * 9 / 32)
+    # chữ ở bố cục có lời (cạnh bìa góc)
+    title = cfg.get("card_title") or (" ".join(cfg["title"]) if isinstance(cfg.get("title"), list) else cfg.get("title", ""))
+    tx = int(85 * s + sc.cw_w + 50 * s)
+    maxw = W - tx - int(80 * s)
+    size = int(58 * s)
+    while size > 24 and font(F["bold"], size, 800).getlength(title.upper()) > maxw:
+        size -= 2
+    els = []
+    y = sc.pos_w[1] - int(105 * s)
+    tile, ox, oy = text_tile(title.upper(), font(F["bold"], size, 800), (255, 255, 255), (255, 236, 210),
+                             (255, 190, 110), int(8 * s), 0.5)
+    els.append((tile, tx + ox, y + oy))
+    y += int(size * 1.25)
+    if cfg.get("subtitle"):
+        sub = wk_track(cfg["subtitle"].upper(), font(F["bold"], int(30 * s), 600), 6 * s, (255, 236, 214))
+        els.append((sub, tx, y))
+        y += int(52 * s)
+    if cfg.get("edit_by"):
+        fs = font(F["script"], int(44 * s), 700)
+        txt = f"{cfg.get('edit_label', 'edit by')} {cfg['edit_by']}"
+        tile, ox, oy = text_tile(txt, fs, accent, accent, accent, int(6 * s), 0.6)
+        els.append((tile, tx + ox, y + oy))
+    sc.text_els = els
+    # dòng chữ ở bố cục giữa (dưới bóng nước): ca sĩ · edit by
+    sc.credit_font = font(F["bold"], int(30 * s), 600)
+    sc.credit_text = "   ·   ".join(x for x in [cfg.get("subtitle", "").upper(),
+                                                ("EDIT BY " + cfg["edit_by"].upper()) if cfg.get("edit_by") else ""] if x)
+    sc.credit_y = H - int(78 * s)
+    sc.credit_tile = wk_track(sc.credit_text, sc.credit_font, 7 * s, (255, 240, 220), accent, 5 * s)
+    # lời karaoke
+    sc.has_lyrics = bool(cfg.get("lrc") or cfg.get("lyrics"))
+    sc.blocks = lyric_schedule(cfg, n_frames / fps + 1) if sc.has_lyrics else []
+    lines = []
+    for blk in sc.blocks:
+        for j, (txt, tr) in enumerate(blk["lines"]):
+            end = blk["lines"][j + 1][1] if j + 1 < len(blk["lines"]) else blk["end"]
+            lines.append((txt, tr, end))
+    sc.kl = lines
+    sc.kl_t = np.array([tr for _, tr, _ in lines]) if lines else np.zeros(0)
+    sc.lyr_font = (F["bold"], int(cfg.get("lyric_size", 66) * s))
+    sc.lyr_maxw = W - int(260 * s)
+    sc.lyr_y = int(cfg.get("lyric_y", 690) * s)
+    sc.lyr_slot = int(118 * s)
+    sc.kl_cache = {}
+    sc.lyric_lead = cfg.get("lyric_lead", 0.35)
+    # nền tối mờ sau vùng lời cho dễ đọc
+    yy = np.arange(H, dtype=np.float32)
+    band = np.exp(-((yy - sc.lyr_y) / (190 * s)) ** 2) * 120
+    scrim = Image.new("RGBA", (W, H), (10, 6, 4, 0))
+    scrim.putalpha(Image.fromarray(np.repeat(band[:, None], W, 1).astype(np.uint8), "L"))
+    sc.scrim = scrim
+    # sóng nhạc: dải màu tô dưới đường chân trời
+    sc.spec_h = int(210 * s)
+    g = np.linspace(1, 0, sc.spec_h, dtype=np.float32) ** 1.4
+    sp = Image.new("RGBA", (W, sc.spec_h), accent + (0,))
+    sp.putalpha(Image.fromarray(np.repeat((g * 150)[::-1, None], W, 1).astype(np.uint8), "L"))
+    sc.spec_fill = sp
+    sc.layout_mode = cfg.get("layout", "auto")
+    sc.intro_on = cfg.get("intro_anim", True)
+    sc.intro_len = 4.8
+    sc.outro_len = 4.0
+    return sc
+
+
+def wk_line_tiles(sc, text, big):
+    """(ảnh chữ mờ, ảnh chữ sáng) của một câu, cùng kích thước."""
+    key = (text, big)
+    t = sc.kl_cache.get(key)
+    if t is None:
+        path, size = sc.lyr_font
+        if not big:
+            size = int(size * 0.72)
+        fnt = font(path, size, 700)
+        while fnt.getlength(text) > sc.lyr_maxw and size > 20:
+            size -= 2
+            fnt = font(path, size, 700)
+        s = sc.s
+        dim, ox, oy = text_tile(text, fnt, (232, 222, 206), (214, 200, 182), (0, 0, 0), int(9 * s), 0.9)
+        dim = scale_alpha(dim, 0.78)
+        lit, _, _ = text_tile(text, fnt, (255, 255, 255), (255, 228, 190), sc.accent, int(9 * s), 1.1)
+        t = (dim, lit, ox, oy, int(fnt.getlength(text)))
+        if len(sc.kl_cache) > 48:
+            sc.kl_cache.clear()
+        sc.kl_cache[key] = t
+    return t
+
+
+def wk_spectrum(sc, frame, bars_k, y0, amp, hide_l, hide_r, a, reflect):
+    """Sóng nhạc thành đường chân trời: trầm ở giữa, cao dần ra hai mép; có bóng soi dưới nước."""
+    W, s = sc.W, sc.s
+    nb = len(bars_k)
+    xs = np.arange(0, W + 1, max(4, int(8 * s)), dtype=np.float32)
+    half = max(0.0, (hide_r - hide_l) / 2) if hide_r > hide_l else 0.0
+    dd = np.clip((np.abs(xs - W / 2) - half) / max(1.0, W / 2 - half), 0, 1)  # trầm sát mép bìa, cao ra mép màn hình
+    bk = np.asarray(bars_k, np.float32) * (1 + 1.3 * np.arange(nb) / nb)  # bù dải cao vốn yếu
+    v = np.clip(np.interp(dd * (nb - 1), np.arange(nb), bk), 0, 1.2)
+    v = np.convolve(np.pad(v, 3, mode="edge"), np.ones(7) / 7, mode="valid")
+    hgt = 4 * s + v ** 1.2 * amp
+    top = [(float(x), float(y0 - hh)) for x, hh in zip(xs, hgt)]
+    msk = Image.new("L", (W, sc.spec_h), 0)
+    ImageDraw.Draw(msk).polygon([(0, sc.spec_h)] + [(x, sc.spec_h - (y0 - y)) for x, y in top] + [(W, sc.spec_h)], fill=255)
+    if hide_r > hide_l:  # phần sau bìa không cần vẽ
+        ImageDraw.Draw(msk).rectangle([hide_l, 0, hide_r, sc.spec_h], fill=0)
+    fill = sc.spec_fill.copy()
+    fill.putalpha(ImageChops.multiply(fill.getchannel("A"), msk.point(lambda q: int(q * a))))
+    lay = Image.new("RGBA", (W, sc.spec_h * 2), (0, 0, 0, 0))
+    lay.alpha_composite(fill, (0, 0))
+    ln = Image.new("RGBA", (W, sc.spec_h * 2), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(ln)
+    pts = [(x, sc.spec_h - (y0 - y)) for x, y in top if not (hide_l < x < hide_r)]
+    if len(pts) > 1:
+        seg = [pts[0]]
+        for p in pts[1:]:
+            if p[0] - seg[-1][0] > 20 * s:
+                dl.line(seg, fill=(255, 236, 200, int(235 * a)), width=max(2, int(2.5 * s)))
+                seg = []
+            seg.append(p)
+        dl.line(seg, fill=(255, 236, 200, int(235 * a)), width=max(2, int(2.5 * s)))
+    glow = ln.resize((W // 4, ln.height // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(2.5))
+    gl = Image.new("RGBA", glow.size, sc.accent + (0,))
+    gl.putalpha(glow.getchannel("A").point(lambda q: min(255, q * 3)))
+    lay.alpha_composite(gl.resize(ln.size, Image.BILINEAR))
+    lay.alpha_composite(ln)
+    if reflect > 0.01:
+        rf = lay.crop((0, 0, W, sc.spec_h)).transpose(Image.FLIP_TOP_BOTTOM)
+        lay.alpha_composite(scale_alpha(rf, 0.3 * reflect), (0, sc.spec_h))
+    frame.alpha_composite(lay, (0, int(y0 - sc.spec_h)))
+
+
+def wk_reflection(sc, card, t, a):
+    """Bóng bìa dưới nước: lật dọc, nhạt dần, gợn sóng ngang."""
+    w, h = card.size
+    rh = int(h * 0.48)
+    rf = card.transpose(Image.FLIP_TOP_BOTTOM).crop((0, 0, w, rh))
+    arr = np.asarray(rf, np.float32)
+    yy = np.arange(rh, dtype=np.float32)
+    shift = (np.sin(yy * 0.11 - t * 3.2) * (1.5 + yy / rh * 7 * sc.s)).astype(np.int32)
+    idx = (np.arange(w)[None, :] + shift[:, None]) % w
+    arr = arr[np.arange(rh)[:, None], idx]
+    arr[..., :3] *= np.array([0.95, 0.88, 0.78], np.float32)
+    arr[..., 3] *= (np.linspace(0.42, 0, rh, dtype=np.float32) ** 1.3)[:, None] * a
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA").filter(ImageFilter.GaussianBlur(1.2 * sc.s))
+
+
+def wk_slices(sc, card, q, out_dir):
+    """Bìa ghép từ các lát ngang trượt vào (q: 0..1). Trả về ảnh cùng cỡ bìa nhưng rộng hơn để chứa lát đang trượt."""
+    w, h = card.size
+    n = sc.n_slices
+    ext = int(sc.W * 0.55)
+    out = Image.new("RGBA", (w + 2 * ext, h), (0, 0, 0, 0))
+    for i in range(n):
+        y0, y1 = h * i // n, h * (i + 1) // n
+        p = ease_out((q - sc.slice_d[i]) / 0.5)
+        if p <= 0.001:
+            continue
+        sl = card.crop((0, y0, w, y1))
+        side = 1 if i % 2 else -1
+        off = (1 - p) * ext * side * out_dir
+        for gk, ga in ((0.0, 1.0), (0.06, 0.35), (0.13, 0.15)) if p < 0.98 else ((0.0, 1.0),):
+            gx = off + gk * ext * side * out_dir * (1 - p)
+            out.alpha_composite(scale_alpha(sl, ga * min(1.0, p * 1.6)), (int(ext + gx), y0))
+    return out, ext
+
+
+def wk_burn(sc, im, p, t):
+    """Chuyển cảnh: nhoè phóng to + dải nắng ấm quét ngang."""
+    W, H = sc.W, sc.H
+    if p < 0.02:
+        return im
+    w, h = W // 2, H // 2
+    small = im.resize((w, h), Image.BILINEAR)
+    acc = np.asarray(small, np.float32).copy()
+    n = 1
+    for sk in (1 + 0.04 * p, 1 + 0.08 * p, 1 + 0.12 * p):
+        zw, zh = int(w * sk), int(h * sk)
+        z = small.resize((zw, zh), Image.BILINEAR).crop(((zw - w) // 2, (zh - h) // 2, (zw - w) // 2 + w, (zh - h) // 2 + h))
+        acc += np.asarray(z, np.float32)
+        n += 1
+    acc /= n
+    xx = np.arange(w, dtype=np.float32)
+    pos = (t % 1.0)
+    band = np.exp(-((xx - pos * w * 1.4 + 0.2 * w) / (w * 0.18)) ** 2) * 150 * p
+    acc += band[None, :, None] * (np.array(sc.accent, np.float32) / 255)[None, None, :]
+    out = Image.fromarray(np.clip(acc, 0, 255).astype(np.uint8)).resize((W, H), Image.BILINEAR)
+    return Image.blend(im, out, min(1.0, p * 2))
+
+
+def render_widekaraoke_frame(sc, k, bars, env, pulse):
+    W, H, fps, s = sc.W, sc.H, sc.fps, sc.s
+    cl_schedule(sc)
+    t = k / fps
+    b, e = float(pulse[k]), float(env[k])
+    inten = intensity(sc, k)
+    aux = getattr(sc, "aux", None) or {}
+    hi = float(aux["highs"][k]) if aux else 0.5
+    if not hasattr(sc, "wind"):  # gió thổi lá: cộng dồn theo phách để lá giạt mượt
+        n = len(pulse)
+        sec = np.asarray(aux.get("section", np.ones(n)), np.float32)[:n]
+        sec = np.pad(sec, (0, max(0, n - len(sec))), mode="edge")
+        sc.wind = np.cumsum((18 + 260 * np.asarray(pulse, np.float32) ** 1.5 * (0.3 + 0.7 * sec)) / fps) * s
+    kk = min(k, len(sc.cl_lay) - 1)
+    lay = int(sc.cl_lay[kk])
+    k0 = getattr(sc, "k_first", 0)
+    t_in = (k - k0) / fps
+    intro = sc.intro_on and t_in < sc.intro_len
+    t_out = (getattr(sc, "k_last", 10 ** 9) - 1 - k) / fps
+    outro = sc.intro_on and t_out < sc.outro_len and not intro
+
+    # mm: 0 = bìa giữa, 1 = bìa góc + lời (chuyển mượt 1 s sau mốc đổi bố cục)
+    target = 1.0 if lay == 0 else 0.0
+    sw = max([x for x in sc.cl_sw if x <= k] + [k0])
+    since = (k - sw) / fps
+    if sw > k0:
+        prev = 1.0 if sc.cl_lay[sw - 1] == 0 else 0.0
+        mm = prev + (target - prev) * ease_io(since / 1.0)
+    else:
+        mm = target
+    reveal_q, slice_dir = None, 1
+    credit_a = 1 - mm
+    if intro:
+        mm = target * ease_io((t_in - 3.6) / 1.2)
+        reveal_q = (t_in - 0.3) / 1.3
+        credit_a = ease_io((t_in - 1.4) / 0.6) * (1 - mm)
+    if outro:
+        if target > 0:
+            mm = ease_io((t_out - 2.9) / 1.1)
+        reveal_q, slice_dir = min(1.0, (t_out - 0.4) / 1.2), -1
+        credit_a = ease_io((3.0 - t_out) / 0.6) if target > 0 else 1.0
+        credit_a *= ease_io((t_out - 0.2) / 0.5)
+
+    # nền ảnh nhoè trôi chậm, sáng theo nhạc
+    m = sc.margin
+    ox = int(m + m * 0.85 * math.sin(2 * math.pi * t / 53))
+    oy = int(m + m * 0.85 * math.sin(2 * math.pi * t / 67 + 0.9))
+    box = (ox, oy, ox + W, oy + H)
+    frame = Image.blend(sc.bg_dark.crop(box), sc.bg_bright.crop(box), min(1.0, 0.06 + 0.22 * e + 0.3 * b * inten))
+    frame = frame.convert("RGBA")
+    # tia nắng: 2 lớp thay nhau, sáng theo trầm
+    ra = 0.25 + 0.2 * math.sin(2 * math.pi * t / 23)
+    rb = 0.5 - ra
+    lift = 0.35 + 0.65 * min(1.0, 0.5 * e + 0.5 * b * inten)
+    frame.alpha_composite(scale_alpha(sc.rays[0], min(1.0, ra * 2 * lift)))
+    frame.alpha_composite(scale_alpha(sc.rays[1], min(1.0, rb * 2 * lift)))
+    # bokeh trôi lên chậm
+    off = int((t * 14 * s) % H)
+    frame.alpha_composite(scale_alpha(sc.bokeh.crop((0, H - off, W, 2 * H - off)), min(1.0, 0.55 + 0.45 * hi)))
+
+    def draw_leaves(front):
+        M = int(140 * s)
+        for lf in sc.leaves:
+            if lf["front"] != front:
+                continue
+            y = (lf["y"] + lf["vy"] * t) % (H + 2 * M) - M
+            x = (lf["x"] + lf["amp"] * math.sin(2 * math.pi * lf["fs"] * t + lf["ph"]) + sc.wind[k] * lf["z"]) % (W + 2 * M) - M
+            spr = lf["spr"]
+            fl = abs(math.cos(2 * math.pi * lf["ff"] * t + lf["ph"]))
+            sw_ = max(2, int(spr.width * (0.25 + 0.75 * fl)))
+            img = spr.resize((sw_, spr.height), Image.BILINEAR)
+            img = img.rotate(lf["a0"] + lf["spin"] * t + 25 * math.sin(2 * math.pi * lf["fs"] * t + lf["ph"]),
+                             resample=Image.BILINEAR, expand=True)
+            px, py = int(x - img.width / 2), int(y - img.height / 2)
+            if px < -img.width or py < -img.height or px > W or py > H:
+                continue
+            frame.alpha_composite(scale_alpha(img, lf["alpha"]), dest=(max(0, px), max(0, py)),
+                                  source=(max(0, -px), max(0, -py)))
+
+    draw_leaves(False)
+
+    # vị trí / cỡ bìa theo mm
+    cw = sc.cw_c + (sc.cw_w - sc.cw_c) * mm
+    cx = sc.pos_c[0] + (sc.pos_w[0] - sc.pos_c[0]) * mm
+    cy = sc.pos_c[1] + (sc.pos_w[1] - sc.pos_c[1]) * mm
+    bump = 1 + 0.022 * b * inten * (1 - 0.6 * mm)
+    cw *= bump
+    chh = cw * 9 / 16
+    dxs, dys = shake_xy(t, 4 * s * b * inten * (1 - mm))
+    cx, cy = cx + dxs, cy + dys
+    # sóng nhạc: chân trời ngang mép dưới bìa (giữa) → sát đáy (có lời)
+    y_h = (cy + chh / 2) * (1 - mm) + (H - 34 * s) * mm
+    amp = (150 * s * (1 - mm) + 100 * s * mm) * (0.6 + 0.4 * inten)
+    if not (intro and t_in < 0.8):
+        sp_a = ease_io((t_in - 0.8) / 0.8) if intro else 1.0
+        if outro:
+            sp_a *= ease_io((t_out - 0.3) / 0.8)
+        hl, hr = (cx - cw / 2 + 6 * s, cx + cw / 2 - 6 * s) if mm < 0.5 else (0, 0)  # bìa góc thì sóng chạy hết bề ngang
+        wk_spectrum(sc, frame, bars[k], y_h, amp, hl, hr, sp_a, 1 - mm)
+    if mm > 0.01:
+        frame.alpha_composite(scale_alpha(sc.scrim, mm))
+
+    # bìa
+    if abs(cw - sc.cw_c) < 1:
+        card = sc.card_big
+    elif abs(cw - sc.cw_w) < 1:
+        card = sc.card_small
+    else:
+        src = sc.card_big if cw > sc.cw_w * 1.4 else sc.card_small
+        card = src.resize((int(cw), int(chh)), Image.BILINEAR)
+    if reveal_q is not None and reveal_q < 1.0:
+        if reveal_q > 0:
+            sl, ext = wk_slices(sc, card, reveal_q, slice_dir)
+            px = int(cx - card.width / 2 - ext)
+            frame.alpha_composite(sl.crop((max(0, -px), 0, min(sl.width, W - px), sl.height)),
+                                  (max(0, px), int(cy - card.height / 2)))
+    else:
+        ga = 1.0
+        if abs(cw - sc.cw_c) > 1:
+            gsz = (int(sc.card_glow.width * cw / sc.cw_c), int(sc.card_glow.height * cw / sc.cw_c))
+            glow = sc.card_glow.resize(gsz, Image.BILINEAR)
+        else:
+            glow = sc.card_glow
+        frame.alpha_composite(scale_alpha(glow, ga * (0.75 + 0.25 * b)), (int(cx - glow.width / 2), int(cy - glow.height / 2)))
+        if mm < 0.99:
+            rf = wk_reflection(sc, card, t, (1 - mm))
+            frame.alpha_composite(rf, (int(cx - card.width / 2), int(cy + card.height / 2 + 6 * s)))
+        per = (t % 9.0) / 1.3  # mỗi 9 s một vệt sáng lướt chéo qua bìa (bố cục giữa)
+        if per < 1 and mm < 0.3:
+            if not hasattr(sc, "shine"):
+                sc.shine = sweep_streak(sc.card_big.height)
+            st = sc.shine
+            sx = int(-st.width + (st.width + card.width) * ease_io(per) * 1.0)
+            sh_ = Image.new("RGBA", card.size, (0, 0, 0, 0))
+            sh_.alpha_composite(st.resize((st.width, card.height)) if st.height != card.height else st,
+                                dest=(max(0, sx), 0), source=(max(0, -sx), 0))
+            sh_.putalpha(ImageChops.multiply(sh_.getchannel("A"), card.getchannel("A")))
+            card = card.copy()
+            card.alpha_composite(sh_)
+        yaw = 3.5 * math.sin(2 * math.pi * t / 11) * (1 - mm)
+        pitch = 1.8 * math.sin(2 * math.pi * t / 13 + 0.7) * (1 - mm)
+        img, (ccx, ccy) = tilt(card, yaw, pitch)
+        frame.alpha_composite(img, (int(cx - ccx), int(cy - ccy)))
+
+    # dòng ca sĩ · edit (bố cục giữa), thu khoảng cách chữ ở intro
+    if credit_a > 0.01 and sc.credit_text:
+        if intro and t_in < 2.6:
+            u = ease_out((t_in - 1.4) / 1.2)
+            tile = wk_track(sc.credit_text, sc.credit_font, (7 + 26 * (1 - u)) * s, (255, 240, 220), sc.accent, 5 * s)
+        else:
+            tile = sc.credit_tile
+        frame.alpha_composite(scale_alpha(tile, credit_a), (int(W / 2 - tile.width / 2), sc.credit_y))
+
+    # chữ cạnh bìa góc + lời karaoke
+    if mm > 0.5 and sc.has_lyrics or (mm > 0.5 and sc.text_els):
+        if intro:
+            T0 = k0 / fps + 4.4
+        elif sw > k0 and lay == 0:
+            T0 = sw / fps + 0.85
+        else:
+            T0 = k0 / fps
+        text_a = 1.0
+        if outro and target > 0:
+            text_a = ease_io((t_out - 3.6) / 0.4)
+        if lay == 1:  # đang rời bố cục có lời
+            text_a = min(text_a, 1 - ease_io(since / 0.35))
+        for i, (tile, x, y) in enumerate(sc.text_els):
+            ee = ease_out((t - T0 - 0.08 * i) / 0.4) * text_a
+            if ee > 0.01:
+                frame.alpha_composite(blur_in(tile, ee, s), (int(x + (1 - ee) * 30 * s), int(y)))
+        if len(sc.kl) and text_a > 0.01:
+            lead = sc.lyric_lead
+            start_eff = sc.kl_t - lead
+            cur = int(np.searchsorted(start_eff, t, side="right")) - 1
+            if cur >= 0:
+                scroll = cur - 1 + ease_io((t - start_eff[cur]) / 0.4)
+            else:
+                scroll = -1.0
+            la = ease_out((t - T0) / 0.4) * text_a
+            for j in range(max(0, cur - 2), min(len(sc.kl), cur + 3)):
+                txt, tr, end = sc.kl[j]
+                sl = j - scroll
+                if sl < -1.6 or sl > 1.6:
+                    continue
+                a = la * max(0.0, 1 - 0.4 * min(1.0, abs(sl)) - max(0.0, abs(sl) - 1) * 0.6 / 0.6)
+                if j > cur:  # câu kế: chỉ hiện trước 2.5 s
+                    a *= ease_io((2.5 - (tr - lead - t)) / 0.5)
+                elif t > end + 0.35:  # câu đã hát xong mà chưa có câu mới (nghỉ): mờ dần
+                    a *= 1 - ease_io((t - end - 0.35) / 0.6) * (0.85 if j == cur else 1.0)
+                if a < 0.01:
+                    continue
+                big = abs(sl) < 0.5
+                dim, lit, ox, oy, tw = wk_line_tiles(sc, txt.upper(), True)
+                zoom = 1 - 0.3 * min(1.0, abs(sl))
+                nw = len(txt.split())
+                dur = max(0.6, min(end - tr - 0.12, 0.45 * nw + 0.4))
+                f = 1.0 if j < cur else min(1.0, max(0.0, (t - tr) / dur)) if j == cur else 0.0
+                tile = dim.copy()
+                if f > 0:
+                    fx_ = int(-ox + tw * f)
+                    msk = np.zeros(tile.width, np.float32)
+                    feather = int(28 * s)
+                    msk[:max(0, fx_ - feather)] = 1
+                    if feather:
+                        x0 = max(0, fx_ - feather)
+                        x1 = min(tile.width, fx_ + feather)
+                        msk[x0:x1] = np.linspace(1, 0, x1 - x0) if x1 > x0 else msk[x0:x1]
+                    if f >= 1:
+                        msk[:] = 1
+                    mk = Image.fromarray(np.repeat((msk * 255).astype(np.uint8)[None, :], tile.height, 0), "L")
+                    l2 = lit.copy()
+                    l2.putalpha(ImageChops.multiply(lit.getchannel("A"), mk))
+                    tile.alpha_composite(l2)
+                if zoom < 0.999:
+                    tile = tile.resize((max(1, int(tile.width * zoom)), max(1, int(tile.height * zoom))), Image.BILINEAR)
+                tile = scale_alpha(tile, min(1.0, a))
+                y = sc.lyr_y + sl * sc.lyr_slot
+                frame.alpha_composite(tile, (int(W / 2 - tile.width / 2), int(y - tile.height / 2)))
+
+    draw_leaves(True)
+    im = frame.convert("RGB")
+    # chuyển cảnh quanh mốc đổi bố cục
+    if sw > k0 and since < 0.9 and not intro:
+        p = math.sin(math.pi * since / 0.9)
+        im = wk_burn(sc, im, p * 0.8, since / 0.9)
+    return im
+
+
+# =====================================================================
 # chuyển động mượt + hậu kỳ dùng chung cho mọi kiểu
 # =====================================================================
 FX_DEFAULT = {"bloom": 0.35, "rgb_split": 4, "leaks": 0.35, "flash": 0.55, "vignette": 0.35, "grain": 0.0,
@@ -1621,9 +2238,12 @@ def post_fx(sc, im, k, pulse):
 
 STYLES = {"red-lyrics": (build_red_scene, render_red_frame),
           "center-card": (build_card_scene, render_card_frame),
-          "card-lyrics": (build_cardlyrics_scene, render_cardlyrics_frame)}
+          "card-lyrics": (build_cardlyrics_scene, render_cardlyrics_frame),
+          "wide-karaoke": (build_widekaraoke_scene, render_widekaraoke_frame)}
 # mặc định hậu kỳ riêng từng kiểu (config "fx" vẫn ghi đè được)
-STYLE_FX = {"card-lyrics": {"intro": 0.3, "outro": 0.8, "flash": 0.3, "leaks": 0.25}}
+STYLE_FX = {"card-lyrics": {"intro": 0.3, "outro": 0.8, "flash": 0.3, "leaks": 0.25},
+            "wide-karaoke": {"intro": 0.3, "outro": 0.8, "flash": 0.25, "leaks": 0.4, "rgb_split": 2,
+                             "vignette": 0.45}}
 
 
 def build_scene(cfg, W, H, fps, n_frames):

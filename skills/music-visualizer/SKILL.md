@@ -5,7 +5,9 @@ description: >
   "red-lyrics" (bìa trái, nền vân đỏ, lời hiện dần từng dòng) và "center-card" (bìa giữa có dải
   sóng ghi tên bài, viền mảnh vỡ nhảy theo nhạc, sóng nhạc đối xứng hai bên, nền ảnh mờ)
   và "card-lyrics" (nền đá vân + hạt vàng + chòm sao; đoạn hát bìa trái lời phải, vào drop xoáy sang bìa
-  giữa có sóng sọc hai bên; intro bìa hiện từng ô pixel, nghiêng 3D).
+  giữa có sóng sọc hai bên; intro bìa hiện từng ô pixel, nghiêng 3D) và "wide-karaoke" (bìa ngang 16:9 soi
+  bóng mặt nước, lá thu rơi, tia nắng, bokeh, sóng nhạc thành đường chân trời; đoạn hát bìa thu về góc,
+  lời karaoke tô màu dần ở giữa màn hình).
   USE WHEN người dùng muốn làm video cho bản nhạc/remix/mashup, "lo phần video", lyric video,
   video visualizer, video nhạc TikTok/YouTube. Không dùng để làm nhạc hay tải nhạc từ YouTube.
 ---
@@ -20,10 +22,16 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `red-lyrics` (mặc định) | `examples/preview-red-lyrics.jpg` | `examples/config-red-lyrics.json` |
 | `center-card` | `examples/preview-center-card.jpg` | `examples/config-center-card.json` |
 | `card-lyrics` | `examples/preview-card-lyrics.jpg` | `examples/config-card-lyrics.json` |
+| `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 
 Người dùng có thể gọi theo mô tả: "kiểu Hoa Phận Ái Lưu / nền đỏ có lời" → `red-lyrics`;
 "kiểu bìa giữa / viền mảnh vỡ / sóng hai bên" → `center-card`; "kiểu mashup nền đá / hạt vàng / intro pixel /
-bìa trái lời phải, drop thì bìa ra giữa" → `card-lyrics`. Chưa rõ thì hỏi, kèm ảnh mẫu.
+bìa trái lời phải, drop thì bìa ra giữa" → `card-lyrics`; "kiểu karaoke / lá rơi / mùa thu / bìa ngang
+(thumbnail YouTube)" → `wide-karaoke`. Chưa rõ thì hỏi, kèm ảnh mẫu.
+
+**Mỗi bài một diện mạo**: người dùng không muốn bài sau lặp y hệt bài trước. Bài mới thì đổi kiểu (hoặc
+đổi nền/màu nhấn/hạt), chỉ giữ cách edit chung (intro → lời → drop → outro, lời khớp giọng). Muốn kiểu mới
+thì thêm vào `make_video.py` như một `style` mới, không tạo skill mới.
 
 ## Kiểu `red-lyrics`
 
@@ -61,6 +69,24 @@ bìa trái lời phải, drop thì bìa ra giữa" → `card-lyrics`. Chưa rõ 
   chữ trên dải hiện lộn xộn từng ký tự → thu về vị trí → sóng nhạc và chữ bên phải hiện dần.
 - Outro (4 s cuối): chữ mờ đi → bìa về giữa, nghiêng, thu nhỏ → tan thành ô pixel.
 - Không có lời thì bên phải chỉ có tiêu đề + ca sĩ. Ép một bố cục: `layout: "lyrics"` hoặc `"center"`.
+
+## Kiểu `wide-karaoke`
+
+- Hợp với bìa ngang 16:9 (thumbnail YouTube đã có sẵn chữ tên bài). Bìa giữ nguyên tỉ lệ, không cắt vuông.
+- Nền: chính ảnh bìa (hoặc `background`) nhoè mạnh, chỉnh tông ấm, tối (`background_dim`, mặc định 0.5),
+  trôi chậm, sáng theo phách. Tia nắng xiên từ góc trên trái (sáng theo âm trầm), đốm bokeh ấm trôi lên.
+- Lá thu rơi (`leaves`, mặc định 26): xoay, lật, đung đưa; gió giạt ngang mạnh hơn ở phách/drop.
+  70% lá sau bìa, 30% lá to nhoè ở trước (như sát ống kính).
+- Bố cục giữa (nhạc dạo, drop, đoạn cuối): bìa to giữa (`card_width` 960), nghiêng 3D nhẹ, bóng soi gợn sóng
+  bên dưới, vệt sáng chéo lướt qua bìa mỗi 9 s; sóng nhạc thành đường chân trời ngang mép dưới bìa
+  (trầm sát bìa, cao ra mép màn hình) có bóng soi; dòng chữ giãn "CA SĨ · EDIT BY TÊN" dưới cùng.
+- Bố cục có lời: bìa thu về góc trên trái (`widget_width` 560), cạnh đó tên bài, ca sĩ, "edit by" chữ viết tay.
+  Lời karaoke ở giữa (`lyric_y` 690, `lyric_size` 66): câu đang hát to, tô sáng dần từ trái sang phải
+  theo lúc hát; câu trước nhỏ mờ ở trên, câu kế hiện mờ ở dưới từ 2.5 s trước; chuyển câu thì trượt lên.
+- Đổi bố cục: bìa trượt + thu/phóng mượt 1 s, kèm nhoè phóng + dải nắng quét ngang.
+- Intro: bìa ghép từ các lát ngang trượt vào xen kẽ trái/phải → chữ dưới thu dần khoảng cách.
+  Outro: bìa về giữa → lát ngang trượt ra.
+- Màu nhấn `accent` (mặc định `#ffb45e`, cam hổ phách).
 
 ## Chung (mọi kiểu)
 
@@ -114,6 +140,14 @@ python3 "$HOME/.claude/skills/music-visualizer/scripts/align_lyrics.py" song.mp3
 - Bài 8 phút trên 4 nhân: tách giọng ~3 phút, nghe ~8 phút. Sửa `loi.txt` rồi khớp lại nhanh bằng `--from-json nghe.json`.
 - Đọc bảng in ra: câu nào khớp điểm thấp, câu "chèn câu sót", đoạn máy nghe ra lời lạ (thường là đoạn mashup
   bài khác không có trong lời) → báo người dùng. Mốc có thể lệch ~0.5 s; nhờ người dùng xem lại.
+- **Khi bảng khớp lộn xộn** (nhiều "chèn câu sót", câu nhảy khổ): thường do lời người dùng đưa có nhiều lần điệp
+  khúc hơn bản mix (bản remix cắt bớt), hoặc máy nghe sót đoạn. Đừng tin LRC tự khớp; làm tay:
+  1. in đoạn nghe kèm mốc từng từ trong `nghe.json` (mỗi đoạn: `[start, end, text, words]`, word = `[start, end, chữ]`);
+  2. vẽ năng lượng giọng từ `nghe_vocals.wav` (RMS 0.5 s) để biết chỗ nào có hát, chỗ nào chỉ có nhạc;
+  3. ghép từng câu của người dùng với mốc từ đầu câu, chỗ máy nghe sót thì đoán từ năng lượng giọng
+     và lần hát lặp lại của cùng câu (khoảng cách giữa các câu giống nhau);
+  4. kéo về lúc cất giọng bằng `vocal_onsets` trong `align_lyrics.py` (cửa sổ `[a-0.8, a+0.1]`);
+  5. báo người dùng câu nào trong lời không có trong bản mix, và chỗ bản mix hát khác lời đưa.
 - **Lời phải hiện khi ca sĩ bắt đầu hát, không được trễ** (người dùng góp ý: lời và logo hiện sau khi đã
   hát vài chữ). Đã xử lý mặc định:
   - `align_lyrics.py` dời mốc mỗi câu về điểm giọng bắt đầu (onset) trong file giọng tách:
@@ -121,6 +155,7 @@ python3 "$HOME/.claude/skills/music-visualizer/scripts/align_lyrics.py" song.mp3
     `--save-json` giữ thêm `<json>_vocals.wav`; khớp lại không cần tách giọng bằng `--vocals vocals.wav`.
   - card-lyrics: lời hiện sớm `lyric_lead` giây (mặc định 0.35) trước mốc LRC; chuyển bố cục (intro → lời,
     giữa → lời) xong trước câu đầu ~2 s; tiêu đề/logo hiện nhanh (so le 0.08 s), mỗi câu mờ-vào 0.35 s.
+  - wide-karaoke: câu kế hiện mờ từ 2.5 s trước, lên giữa sớm `lyric_lead` giây, tô sáng bắt đầu đúng lúc hát.
   - Trước khi gửi, chụp khung ở mốc câu đầu tiên sau intro và sau mỗi đoạn drop: lời phải đã hiện đủ.
 
 ## Ảnh nhỏ / mờ: phóng to bằng AI (tuỳ chọn)

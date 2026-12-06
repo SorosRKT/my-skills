@@ -1,0 +1,12 @@
+{
+  "style": "wide-karaoke",
+  "audio": "song.mp3",
+  "output": "out.mp4",
+  "cover": "thumbnail-16x9.jpg",
+  "title": "Tên Bài Hát",
+  "subtitle": "Ca sĩ",
+  "edit_by": "tên người edit",
+  "lrc": "lyrics.lrc",
+  "accent": "#ffb45e",
+  "leaves": 26
+}
