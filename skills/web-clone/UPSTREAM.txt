@@ -1,0 +1,1 @@
+upstream: https://github.com/Jane-xiaoer/claude-skill-web-clone @ 0269e0e (MIT)
