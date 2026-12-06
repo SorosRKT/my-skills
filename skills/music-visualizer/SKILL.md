@@ -3,7 +3,9 @@ name: music-visualizer
 description: >
   Dựng video nhạc kiểu lyric/visualizer cho YouTube/TikTok từ file nhạc có sẵn, có nhiều kiểu:
   "red-lyrics" (bìa trái, nền vân đỏ, lời hiện dần từng dòng) và "center-card" (bìa giữa có dải
-  sóng ghi tên bài, viền mảnh vỡ nhảy theo nhạc, sóng nhạc đối xứng hai bên, nền ảnh mờ).
+  sóng ghi tên bài, viền mảnh vỡ nhảy theo nhạc, sóng nhạc đối xứng hai bên, nền ảnh mờ)
+  và "card-lyrics" (nền đá vân + hạt vàng + chòm sao; đoạn hát bìa trái lời phải, vào drop xoáy sang bìa
+  giữa có sóng sọc hai bên; intro bìa hiện từng ô pixel, nghiêng 3D).
   USE WHEN người dùng muốn làm video cho bản nhạc/remix/mashup, "lo phần video", lyric video,
   video visualizer, video nhạc TikTok/YouTube. Không dùng để làm nhạc hay tải nhạc từ YouTube.
 ---
@@ -17,9 +19,11 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 |---|---|---|
 | `red-lyrics` (mặc định) | `examples/preview-red-lyrics.jpg` | `examples/config-red-lyrics.json` |
 | `center-card` | `examples/preview-center-card.jpg` | `examples/config-center-card.json` |
+| `card-lyrics` | `examples/preview-card-lyrics.jpg` | `examples/config-card-lyrics.json` |
 
 Người dùng có thể gọi theo mô tả: "kiểu Hoa Phận Ái Lưu / nền đỏ có lời" → `red-lyrics`;
-"kiểu bìa giữa / viền mảnh vỡ / sóng hai bên" → `center-card`. Chưa rõ thì hỏi, kèm ảnh mẫu.
+"kiểu bìa giữa / viền mảnh vỡ / sóng hai bên" → `center-card`; "kiểu mashup nền đá / hạt vàng / intro pixel /
+bìa trái lời phải, drop thì bìa ra giữa" → `card-lyrics`. Chưa rõ thì hỏi, kèm ảnh mẫu.
 
 ## Kiểu `red-lyrics`
 
@@ -41,6 +45,19 @@ Người dùng có thể gọi theo mô tả: "kiểu Hoa Phận Ái Lưu / nề
 - Chấm sáng trắng trôi chậm; vòng sáng rỗng hiện rồi tắt quanh thẻ, đôi khi kèm vệt sáng mảnh.
 - Logo ảnh 2 góc trên (`logo_left`, `logo_right`, PNG nền trong suốt), hoặc chữ `logo` góc trái.
 - Không có lời bài.
+
+## Kiểu `card-lyrics`
+
+- Nền: đá vân cẩm thạch tối tự sinh (`background: "marble"`, mặc định) hoặc ảnh `background` làm mờ + tối;
+  phủ lưới chấm li ti, trôi chậm, sáng theo phách. Hạt bokeh vàng bay lên + chòm sao vàng (điểm trôi, nối nhau).
+- Thẻ bìa bo góc, viền góc mảnh phía trên, dải kính mờ ở đáy ghi tên bài, ca sĩ, "edit by" + tên.
+- Hai bố cục, tự đổi theo nhạc (`layout: "auto"`):
+  - đoạn hát: bìa trái, bên phải tiêu đề to, ca sĩ, "♫ LYRICS", khối 4 dòng lời hiện từ nhoè sang nét;
+  - từ lúc vào drop tới khi nhạc lắng lại: bìa giữa, sóng nhạc thanh kẻ sọc hai bên (trái lệch lên, phải lệch xuống);
+  - sang drop bằng hiệu ứng xoáy + nhoè hướng tâm; quay lại bằng hiệu ứng phồng mắt cá.
+- Intro (~4.8 s, tắt bằng `intro_anim: false`): bìa nhỏ hiện từng ô pixel từ giữa ra → phóng to, nghiêng 3D →
+  chữ trên dải hiện lộn xộn từng ký tự → thu về vị trí → sóng nhạc và chữ bên phải hiện dần.
+- Không có lời thì bên phải chỉ có tiêu đề + ca sĩ. Ép một bố cục: `layout: "lyrics"` hoặc `"center"`.
 
 ## Chung (mọi kiểu)
 
@@ -111,11 +128,13 @@ Dùng `cover_hd.png` trong config. Torch cài mất ~800 MB; hỏi người dùn
 | `particles`, `particle_speed` | 110/55, 30/12 | Số hạt, tốc độ bay (px/giây) — red-lyrics/center-card |
 | `sweep_every`, `sweep_duration` | 4.0, 1.1 | Chu kỳ và độ dài vệt sáng trên bìa |
 | `bars` | 72 | Số cột sóng nhạc (`red-lyrics`) |
-| `background`, `background_blur`, `background_dim`, `background_zoom` | bìa, 14/28, 0.78, 0.03 | Nền (`center-card`) |
+| `background`, `background_blur`, `background_dim`, `background_zoom` | bìa, 14/28, 0.78, 0.03 | Nền (`center-card`); `card-lyrics`: `marble` hoặc ảnh |
 | `edit_label`, `edit_by` | "Edit By", – | Chữ góc phải dải sóng (`center-card`) |
 | `panel_top`, `panel_bottom` | `auto` | Màu dải sóng (`center-card`); `auto` = theo tông ảnh nền, hoặc mã `#rrggbb` |
 | `card_size`, `shards_per_side`, `side_lines` | 695, 26, 30 | Cỡ thẻ, số mảnh vỡ mỗi cạnh, số vạch sóng mỗi bên |
 | `logo_left`, `logo_right`, `logo_height` | –, –, 110 | Logo ảnh (`center-card`) |
+| `layout`, `intro_anim` | auto, true | Bố cục và intro (`card-lyrics`) |
+| `card_title`, `accent`, `plexus_points`, `eq_rows`, `card_size` | tên bài, `#ffcf8a`, 30, 13, 690 | Chữ trên dải bìa, màu vàng nhấn, số điểm chòm sao, số thanh sóng mỗi bên, cỡ bìa (`card-lyrics`) |
 | `start`, `duration` | 0, cả bài | Dựng một đoạn (giây) |
 | `preview_frame` | – | Chỉ xuất 1 ảnh PNG tại giây này |
 | `fx` | xem dưới | Độ mạnh hậu kỳ, ví dụ `{"flash": 0, "grain": 0.03}`; 0 = tắt |
@@ -123,7 +142,7 @@ Dùng `cover_hd.png` trong config. Torch cài mất ~800 MB; hỏi người dùn
 
 Khóa trong `fx` (mặc định): `bloom` 0.35 (glow), `rgb_split` 4 (px tách màu ở phách mạnh), `leaks` 0.35
 (vệt sáng ấm), `flash` 0.55 (loé trắng vào drop), `vignette` 0.35, `grain` 0 (hạt phim kiểu cũ; người dùng chê "rỗ như video thập niên 80", để tắt), `intro` 1.2 / `outro` 1.5
-(giây mờ dần), `calm` 0.4 (độ mạnh ở đoạn lắng so với drop). Người dùng chê "rối/lố" thì giảm `rgb_split`,
+(giây mờ dần; `card-lyrics` mặc định intro 0.3, flash 0.3, leaks 0.25), `calm` 0.4 (độ mạnh ở đoạn lắng so với drop). Người dùng chê "rối/lố" thì giảm `rgb_split`,
 `flash`, `leaks` trước; chê "nhạt" thì tăng `bloom`, giảm `calm`.
 
 ## Thêm kiểu mới
