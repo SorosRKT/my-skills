@@ -1,0 +1,10 @@
+{
+  "style": "card-lyrics",
+  "audio": "song.mp3",
+  "output": "out.mp4",
+  "cover": "cover.jpg",
+  "title": ["Tên Bài Hát", "Dòng Hai Của Tên"],
+  "subtitle": "Ca sĩ x Ca sĩ 2",
+  "edit_by": "tên người edit",
+  "lrc": "lyrics.lrc"
+}
