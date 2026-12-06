@@ -49,9 +49,9 @@ Người dùng có thể gọi theo mô tả: "kiểu Hoa Phận Ái Lưu / nề
   (`fx.calm`), đoạn điệp khúc/drop thì mạnh. Tự dò **lúc vào drop** (độ căng vọt lên sau đoạn lắng),
   khớp vào cú trầm mạnh đầu tiên; script in ra các mốc drop để đối chiếu với người dùng.
 - **Hậu kỳ chung** (học từ cách edit visualizer/lyric video phổ biến: glow, chromatic aberration theo phách,
-  light leak, film grain, vignette, flash khi vào drop):
+  light leak, vignette, flash khi vào drop):
   glow/bloom phần sáng → tách màu RGB ở phách mạnh → vệt sáng ấm (lúc vào drop và mỗi 16 s ở đoạn căng)
-  → loé trắng khi vào drop → tối viền → hạt phim → mở đầu/kết thúc mờ dần, thẻ/bìa zoom vào lúc mở đầu.
+  → loé trắng khi vào drop → tối viền → mở đầu/kết thúc mờ dần, thẻ/bìa zoom vào lúc mở đầu.
 - Rung mượt bằng tổng sóng sin (không giật ngẫu nhiên từng khung).
 - `center-card`: màu dải sóng tự lấy theo tông ảnh nền (`panel_top`/`panel_bottom` = `"auto"`).
 - Nguyên tắc: tiết chế. Hiệu ứng mạnh chỉ ở drop; chữ phải luôn đọc được.
@@ -122,7 +122,7 @@ Dùng `cover_hd.png` trong config. Torch cài mất ~800 MB; hỏi người dùn
 | `size`, `fps`, `crf`, `preset`, `workers` | 1920×1080, 30, 16, fast, số nhân | Thông số xuất (crf thấp = nét hơn, file to hơn) |
 
 Khóa trong `fx` (mặc định): `bloom` 0.35 (glow), `rgb_split` 4 (px tách màu ở phách mạnh), `leaks` 0.35
-(vệt sáng ấm), `flash` 0.55 (loé trắng vào drop), `vignette` 0.35, `grain` 0.05, `intro` 1.2 / `outro` 1.5
+(vệt sáng ấm), `flash` 0.55 (loé trắng vào drop), `vignette` 0.35, `grain` 0 (hạt phim kiểu cũ; người dùng chê "rỗ như video thập niên 80", để tắt), `intro` 1.2 / `outro` 1.5
 (giây mờ dần), `calm` 0.4 (độ mạnh ở đoạn lắng so với drop). Người dùng chê "rối/lố" thì giảm `rgb_split`,
 `flash`, `leaks` trước; chê "nhạt" thì tăng `bloom`, giảm `calm`.
 

@@ -847,7 +847,7 @@ def render_card_frame(sc, k, bars, env, pulse):
 # =====================================================================
 # chuyển động mượt + hậu kỳ dùng chung cho mọi kiểu
 # =====================================================================
-FX_DEFAULT = {"bloom": 0.35, "rgb_split": 4, "leaks": 0.35, "flash": 0.55, "vignette": 0.35, "grain": 0.05,
+FX_DEFAULT = {"bloom": 0.35, "rgb_split": 4, "leaks": 0.35, "flash": 0.55, "vignette": 0.35, "grain": 0.0,
               "intro": 1.2, "outro": 1.5, "calm": 0.4}
 
 
