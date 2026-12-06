@@ -1,0 +1,11 @@
+{
+  "audio": "song.mp3",
+  "output": "out.mp4",
+  "cover": "cover.jpg",
+  "title": ["Hoa Phận Ái Lưu", "Chữ Vấn Chữ Vương"],
+  "tag": "remix",
+  "subtitle": "Chân Caca / VH Remix",
+  "lyrics": ["Nhưng nay chẳng cùng", "phương hướng chẳng giữ", "lấy nhau chẳng còn", "khiêm nhường", "....."],
+  "logo": "LOGO",
+  "watermark": "your name remix"
+}
