@@ -42,9 +42,19 @@ Người dùng có thể gọi theo mô tả: "kiểu Hoa Phận Ái Lưu / nề
 - Logo ảnh 2 góc trên (`logo_left`, `logo_right`, PNG nền trong suốt), hoặc chữ `logo` góc trái.
 - Không có lời bài.
 
-## Chung
+## Chung (mọi kiểu)
 
-Phách được dò từ năng lượng âm trầm (35–160 Hz). Nhạc thử 140 BPM: dò đúng 28/28 phách trong 12 s.
+- Phách dò từ năng lượng âm trầm (35–160 Hz). Nhạc thử 140 BPM: dò đúng 28/28 phách trong 12 s.
+- **Độ căng theo đoạn nhạc**: tính từ âm lượng trung bình 1.5 s. Đoạn lắng thì nảy/rung/hiệu ứng nhẹ
+  (`fx.calm`), đoạn điệp khúc/drop thì mạnh. Tự dò **lúc vào drop** (độ căng vọt lên sau đoạn lắng),
+  khớp vào cú trầm mạnh đầu tiên; script in ra các mốc drop để đối chiếu với người dùng.
+- **Hậu kỳ chung** (học từ cách edit visualizer/lyric video phổ biến: glow, chromatic aberration theo phách,
+  light leak, film grain, vignette, flash khi vào drop):
+  glow/bloom phần sáng → tách màu RGB ở phách mạnh → vệt sáng ấm (lúc vào drop và mỗi 16 s ở đoạn căng)
+  → loé trắng khi vào drop → tối viền → hạt phim → mở đầu/kết thúc mờ dần, thẻ/bìa zoom vào lúc mở đầu.
+- Rung mượt bằng tổng sóng sin (không giật ngẫu nhiên từng khung).
+- `center-card`: màu dải sóng tự lấy theo tông ảnh nền (`panel_top`/`panel_bottom` = `"auto"`).
+- Nguyên tắc: tiết chế. Hiệu ứng mạnh chỉ ở drop; chữ phải luôn đọc được.
 
 ## Cần gì từ người dùng
 
@@ -67,7 +77,8 @@ Cần `ffmpeg`, Python 3 có `Pillow` và `numpy` (`pip install pillow numpy` n�
    Đọc ảnh `out_t20.png` để kiểm tra chữ không tràn, đủ dấu, không đè nhau.
 3. Bỏ `preview_frame`, thêm `"duration": 15` để dựng thử 15 s; cắt vài khung hình bằng
    `ffmpeg -ss 2 -t 1.5 -i out.mp4 -vf "fps=10,scale=480:-2,tile=5x3" -frames:v 1 sheet.jpg` để soi chuyển động.
-4. Bỏ `duration` để dựng cả bài. Tốc độ trên máy cloud 4 nhân: ~22 khung/giây với chất lượng mặc định (1 phút video ≈ 80 s).
+4. Bỏ `duration` để dựng cả bài. Tốc độ trên máy cloud 4 nhân (có hậu kỳ): 1 phút video ≈ 2–2.5 phút dựng.
+   Bài 4–5 phút thì chạy nền và báo người dùng thời gian chờ.
 
 ## Ảnh nhỏ / mờ: phóng to bằng AI (tuỳ chọn)
 
@@ -102,17 +113,24 @@ Dùng `cover_hd.png` trong config. Torch cài mất ~800 MB; hỏi người dùn
 | `bars` | 72 | Số cột sóng nhạc (`red-lyrics`) |
 | `background`, `background_blur`, `background_dim`, `background_zoom` | bìa, 14/28, 0.78, 0.03 | Nền (`center-card`) |
 | `edit_label`, `edit_by` | "Edit By", – | Chữ góc phải dải sóng (`center-card`) |
-| `panel_top`, `panel_bottom` | `#17394a`, `#0b1d28` | Màu dải sóng (`center-card`) |
+| `panel_top`, `panel_bottom` | `auto` | Màu dải sóng (`center-card`); `auto` = theo tông ảnh nền, hoặc mã `#rrggbb` |
 | `card_size`, `shards_per_side`, `side_lines` | 695, 26, 30 | Cỡ thẻ, số mảnh vỡ mỗi cạnh, số vạch sóng mỗi bên |
 | `logo_left`, `logo_right`, `logo_height` | –, –, 110 | Logo ảnh (`center-card`) |
 | `start`, `duration` | 0, cả bài | Dựng một đoạn (giây) |
 | `preview_frame` | – | Chỉ xuất 1 ảnh PNG tại giây này |
+| `fx` | xem dưới | Độ mạnh hậu kỳ, ví dụ `{"flash": 0, "grain": 0.03}`; 0 = tắt |
 | `size`, `fps`, `crf`, `preset`, `workers` | 1920×1080, 30, 16, fast, số nhân | Thông số xuất (crf thấp = nét hơn, file to hơn) |
+
+Khóa trong `fx` (mặc định): `bloom` 0.35 (glow), `rgb_split` 4 (px tách màu ở phách mạnh), `leaks` 0.35
+(vệt sáng ấm), `flash` 0.55 (loé trắng vào drop), `vignette` 0.35, `grain` 0.05, `intro` 1.2 / `outro` 1.5
+(giây mờ dần), `calm` 0.4 (độ mạnh ở đoạn lắng so với drop). Người dùng chê "rối/lố" thì giảm `rgb_split`,
+`flash`, `leaks` trước; chê "nhạt" thì tăng `bloom`, giảm `calm`.
 
 ## Thêm kiểu mới
 
 Mỗi kiểu là một cặp hàm `build_<kiểu>_scene` + `render_<kiểu>_frame` trong `scripts/make_video.py`,
-đăng ký trong `STYLES`. Dùng chung phân tích nhạc (`bars`, `env`, `pulse`) và phần dựng song song.
+đăng ký trong `STYLES`. Dùng chung phân tích nhạc (`bars`, `env`, `pulse`, `sc.aux`), hậu kỳ `post_fx`,
+`intensity()`, `shake_xy()`, `intro_ease()` và phần dựng song song. Hàm build đặt `sc.accent` (màu vệt sáng).
 Khi người dùng gửi video mẫu: cắt khung hình (`fps=10`, `tile`) để soi chuyển động, làm kiểu mới,
 thêm config mẫu + ảnh preview vào `examples/`, cập nhật bảng kiểu ở trên. Xoá video mẫu sau khi xong.
 

@@ -221,8 +221,11 @@ def analyze_audio(path, fps, n_frames, n_bars):
     band_idx = [(np.searchsorted(freqs, edges[i]), max(np.searchsorted(freqs, edges[i + 1]), np.searchsorted(freqs, edges[i]) + 1))
                 for i in range(n_bars)]
     low = (np.searchsorted(freqs, 35), np.searchsorted(freqs, 160))
+    high = (np.searchsorted(freqs, 5000), np.searchsorted(freqs, 10500))
     bars = np.zeros((n_frames, n_bars), np.float32)
     energy = np.zeros(n_frames, np.float32)
+    hi_e = np.zeros(n_frames, np.float32)
+    total = np.zeros(n_frames, np.float32)
     xp = np.pad(x, (N, N))
     for k in range(n_frames):
         c = int(k / fps * sr) + N
@@ -233,10 +236,14 @@ def analyze_audio(path, fps, n_frames, n_bars):
         for i, (a, b) in enumerate(band_idx):
             bars[k, i] = mag[a:b].mean()
         energy[k] = mag[low[0]:low[1]].mean()
+        hi_e[k] = mag[high[0]:high[1]].mean()
+        total[k] = np.sqrt((seg ** 2).mean())
     # cột sóng: đổi sang dB, chuẩn hoá theo phân vị
     db = 20 * np.log10(bars + 1e-6)
     hi = np.percentile(db, 99.5)
     bars = np.clip((db - (hi - 55)) / 55, 0, 1)
+    # làm mượt theo chiều ngang (giữa các cột) cho sóng đỡ lởm chởm
+    bars[:, 1:-1] = 0.25 * bars[:, :-2] + 0.5 * bars[:, 1:-1] + 0.25 * bars[:, 2:]
     sm = np.zeros_like(bars)  # lên nhanh, xuống chậm
     for k in range(n_frames):
         prev = sm[k - 1] if k else bars[0]
@@ -259,7 +266,48 @@ def analyze_audio(path, fps, n_frames, n_bars):
             p = 1.0
             last = k
         pulse[k] = p
-    return sm, np.clip(env, 0, 1), pulse
+    aux = section_info(e, hi_e, total, fps, pulse)
+    return sm, np.clip(env, 0, 1), pulse, aux
+
+
+def section_info(bass, hi_e, total, fps, pulse=None):
+    """Thông tin theo đoạn: độ căng (lắng ≈ 0, drop ≈ 1), âm cao, thời điểm vào drop."""
+    n = len(total)
+    # âm cao: lên tức thì, xuống nhanh
+    h = hi_e / (np.percentile(hi_e, 95) + 1e-9)
+    hs = np.zeros(n, np.float32)
+    for k in range(n):
+        hs[k] = h[k] if (k == 0 or h[k] > hs[k - 1]) else hs[k - 1] * 0.8 + h[k] * 0.2
+    # độ căng: năng lượng trầm + tổng, trung bình trượt ~1.5 s
+    w = max(1, int(fps * 1.5))
+    mix = 0.6 * bass / (np.percentile(bass, 90) + 1e-9) + 0.4 * total / (np.percentile(total, 90) + 1e-9)
+    sec = np.convolve(mix, np.ones(w) / w, mode="same")
+    lo, hi = np.percentile(sec, 8), np.percentile(sec, 92)
+    sec = np.clip((sec - lo) / max(1e-6, hi - lo), 0, 1)
+    # vào drop: độ căng vượt 0.65 sau khi đã ở dưới 0.3 trong 4 s trước đó
+    drops, last = [], -10 ** 9
+    look = int(fps * 4)
+    for k in range(int(fps * 3), n):
+        if sec[k] >= 0.65 > sec[k - 1] and sec[max(0, k - look):k].min() < 0.3 and k - last > fps * 10:
+            # khớp vào phách trầm đầu tiên quanh điểm vượt ngưỡng
+            kk = k
+            if pulse is not None:
+                lo_k, hi_k = max(0, k - int(fps * 0.3)), min(n, k + int(fps * 1.5))
+                hits = lo_k + np.where(pulse[lo_k:hi_k] >= 0.999)[0]
+                if len(hits):
+                    strong = [h for h in hits if bass[h] >= 0.8 * bass[hits].max()]
+                    kk = int(strong[0])
+            drops.append(kk)
+            last = k
+    drop_set = set(drops)
+    flash = np.zeros(n, np.float32)
+    dec = math.exp(-1 / (fps * 0.35))
+    for k in range(n):
+        f = flash[k - 1] * dec if k else 0
+        if k in drop_set:
+            f = 1.0
+        flash[k] = f
+    return {"highs": np.clip(hs, 0, 1.5), "section": sec.astype(np.float32), "flash": flash, "drops": drops}
 
 
 # =====================================================================
@@ -320,6 +368,7 @@ def build_red_scene(cfg, W, H, fps, n_frames):
     s = W / 1920
     sc = Scene()
     sc.style = "red-lyrics"
+    sc.accent = (255, 120, 120)
     sc.W, sc.H, sc.fps, sc.s = W, H, fps, s
     m = int(40 * s)
     sc.margin = m
@@ -453,11 +502,11 @@ def render_red_frame(sc, k, bars, env, pulse):
             layer.alpha_composite(sc.streak.crop((0, 0, size - sx, size)), (sx, 0))
         layer.putalpha(ImageChops.multiply(layer.getchannel("A"), sc.card_mask))
         card = Image.alpha_composite(card, layer)
-    zoom = 1 + 0.03 * b
-    dx = int(round(6 * s * b * math.sin(k * 2.3)))
-    dy = int(round(5 * s * b * math.cos(k * 1.7)))
+    inten = intensity(sc, k)
+    zoom = (1 + 0.03 * b * inten) * (0.9 + 0.1 * intro_ease(sc, k))
+    dx, dy = shake_xy(t, 7 * s * b * inten)
     cx, cy = sc.card_pos
-    if zoom > 1.002:
+    if abs(zoom - 1) > 0.002:
         ns = int(card.width * zoom)
         card = card.resize((ns, ns), Image.BICUBIC)
         cx -= (ns - sc.card.width) // 2
@@ -606,6 +655,15 @@ def build_card_scene(cfg, W, H, fps, n_frames):
     sc.bg_dark = Image.fromarray(np.clip(dark * vig * k_dark, 0, 255).astype(np.uint8))
     sc.bg_bright = Image.fromarray(np.clip(dark * vig * min(1.25, k_dark * 1.22) + 6, 0, 255).astype(np.uint8))
     sc.zoom_amp = cfg.get("background_zoom", 0.03)
+    base_col, bright_col = palette_from(bg)
+    sc.accent = tuple(min(255, int(c * 0.6 + 255 * 0.4)) for c in bright_col)
+    import colorsys
+    hh, ss_, vv = colorsys.rgb_to_hsv(*[c / 255 for c in base_col])
+    auto_top = tuple(int(c * 255) for c in colorsys.hsv_to_rgb(hh, min(ss_, 0.6), 0.3))
+    auto_bot = tuple(int(c * 255) for c in colorsys.hsv_to_rgb(hh, min(ss_, 0.65), 0.15))
+    pt, pb = cfg.get("panel_top", "auto"), cfg.get("panel_bottom", "auto")
+    panel_top = auto_top if pt == "auto" else hex_rgb(pt)
+    panel_bot = auto_bot if pb == "auto" else hex_rgb(pb)
 
     # thẻ bìa
     size = int(cfg.get("card_size", 695) * s)
@@ -613,7 +671,7 @@ def build_card_scene(cfg, W, H, fps, n_frames):
     card, mask = cover_image(cfg.get("cover"), size, radius)
     panel = card_panel(size, s, F, cfg["title"][0] if isinstance(cfg.get("title"), list) else cfg.get("title", ""),
                        cfg.get("subtitle", ""), cfg.get("edit_label", "Edit By"), cfg.get("edit_by", ""),
-                       hex_rgb(cfg.get("panel_top", "#17394a")), hex_rgb(cfg.get("panel_bottom", "#0b1d28")))
+                       panel_top, panel_bot)
     card = Image.alpha_composite(card, panel)
     card.putalpha(ImageChops.multiply(card.getchannel("A"), mask))
     sc.card, sc.card_mask = card, mask
@@ -710,7 +768,7 @@ def render_card_frame(sc, k, bars, env, pulse):
     e, b = float(env[k]), float(pulse[k])
     m = sc.margin
     # nền: trôi + zoom chậm, sáng nhẹ theo nhạc
-    z = 1 + sc.zoom_amp * (0.5 + 0.5 * math.sin(2 * math.pi * t / 23))
+    z = 1 + sc.zoom_amp * (0.5 + 0.5 * math.sin(2 * math.pi * t / 23)) + 0.012 * b * intensity(sc, k)
     cw, ch = int(W / z), int(H / z)
     ox = m + (sc.bg_dark.width - 2 * m - cw) / 2 + m * 0.6 * math.sin(2 * math.pi * t / 31)
     oy = m + (sc.bg_dark.height - 2 * m - ch) / 2 + m * 0.6 * math.sin(2 * math.pi * t / 37 + 0.8)
@@ -722,7 +780,8 @@ def render_card_frame(sc, k, bars, env, pulse):
     frame = frame.convert("RGBA")
     # chấm sáng trôi lên chậm
     off = int((t * sc.star_speed) % H)
-    frame.alpha_composite(sc.stars.crop((0, H - off, W, 2 * H - off)))
+    hi = float(sc.aux["highs"][k]) if getattr(sc, "aux", None) else 0.5
+    frame.alpha_composite(scale_alpha(sc.stars.crop((0, H - off, W, 2 * H - off)), 0.5 + 0.5 * min(1.0, hi)))
     # vòng sáng + vệt sáng
     for ev in sc.rings:
         age = t - ev["t"]
@@ -760,9 +819,9 @@ def render_card_frame(sc, k, bars, env, pulse):
                                 radius=sc.side_w / 2, fill=(255, 255, 255, 235))
     frame.alpha_composite(lay, (0, H // 2 - cy))
     # thẻ bìa: nảy + rung theo phách, viền mảnh vỡ theo nhạc
-    zoom = 1 + 0.035 * b + 0.01 * e
-    dx = int(round(9 * s * b * math.sin(k * 2.1)))
-    dy = int(round(8 * s * b * math.cos(k * 1.6)))
+    inten = intensity(sc, k)
+    zoom = (1 + (0.035 * b + 0.012 * e) * inten) * (0.85 + 0.15 * intro_ease(sc, k))
+    dx, dy = shake_xy(t, 10 * s * b * inten)
     cx, cy = sc.card_center[0] + dx, sc.card_center[1] + dy
     shards, R = draw_shards(sc, k, bars, zoom)
     frame.alpha_composite(shards, (cx - R, cy - R))
@@ -770,7 +829,7 @@ def render_card_frame(sc, k, bars, env, pulse):
     if b > 0.03:
         card = Image.blend(card, sc.card_white, 0.1 * b)
     sh, P = sc.shadow, sc.shadow_pad
-    if zoom > 1.002:
+    if abs(zoom - 1) > 0.002:
         ns = int(card.width * zoom)
         card = card.resize((ns, ns), Image.BICUBIC)
     frame.alpha_composite(sh, (cx - sc.card.width // 2 - P, cy - sc.card.height // 2 - P))
@@ -785,6 +844,145 @@ def render_card_frame(sc, k, bars, env, pulse):
     return frame.convert("RGB")
 
 
+# =====================================================================
+# chuyển động mượt + hậu kỳ dùng chung cho mọi kiểu
+# =====================================================================
+FX_DEFAULT = {"bloom": 0.35, "rgb_split": 4, "leaks": 0.35, "flash": 0.55, "vignette": 0.35, "grain": 0.05,
+              "intro": 1.2, "outro": 1.5, "calm": 0.4}
+
+
+def shake_xy(t, amount):
+    """Rung mượt (tổng vài sóng sin lệch pha) thay vì giật ngẫu nhiên từng khung."""
+    if amount <= 0.01:
+        return 0, 0
+    x = (math.sin(2 * math.pi * 7.3 * t) + 0.6 * math.sin(2 * math.pi * 12.1 * t + 1.0)) / 1.6
+    y = (math.cos(2 * math.pi * 6.1 * t + 0.5) + 0.6 * math.sin(2 * math.pi * 10.7 * t + 2.0)) / 1.6
+    return int(round(x * amount)), int(round(y * amount))
+
+
+def intensity(sc, k):
+    """0..1 theo đoạn nhạc: đoạn lắng nhẹ tay, drop mạnh tay."""
+    aux = getattr(sc, "aux", None)
+    if not aux:
+        return 1.0
+    calm = sc.fx["calm"]
+    return calm + (1 - calm) * float(aux["section"][min(k, len(aux["section"]) - 1)])
+
+
+def intro_ease(sc, k):
+    """0→1 trong `intro` giây đầu đoạn dựng (ease-out)."""
+    d = sc.fx["intro"] * sc.fps
+    if d <= 0:
+        return 1.0
+    x = min(1.0, max(0.0, (k - getattr(sc, "k_first", 0)) / d))
+    return 1 - (1 - x) ** 3
+
+
+def palette_from(im):
+    """Màu chủ đạo (đậm, bão hoà) và màu sáng nổi bật của ảnh, để tô dải/viền/vệt sáng cho hợp tông."""
+    small = np.asarray(im.convert("RGB").resize((64, 36)), np.float32) / 255
+    mx, mn = small.max(-1), small.min(-1)
+    sat = (mx - mn) / (mx + 1e-6)
+    wgt = (sat * (0.2 + mx)).reshape(-1) + 1e-6
+    flat = small.reshape(-1, 3)
+    mean = (flat * wgt[:, None]).sum(0) / wgt.sum()
+    bright = flat[np.argsort(-(sat.reshape(-1) * mx.reshape(-1)))[:40]].mean(0)
+    return tuple(int(c * 255) for c in mean), tuple(int(c * 255) for c in bright)
+
+
+def build_fx(sc, cfg, accent=(255, 170, 110)):
+    fx = dict(FX_DEFAULT)
+    fx.update(cfg.get("fx", {}))
+    sc.fx = fx
+    W, H, s = sc.W, sc.H, sc.s
+    # tối viền
+    if fx["vignette"] > 0:
+        yy, xx = np.mgrid[0:H // 4, 0:W // 4].astype(np.float32)
+        r = np.sqrt(((xx - W / 8) / (W / 8)) ** 2 + ((yy - H / 8) / (H / 8)) ** 2)
+        v = np.clip(1 - fx["vignette"] * np.clip(r - 0.45, 0, None) ** 1.6, 0, 1)
+        sc.fx_vig = Image.fromarray((v * 255).astype(np.uint8), "L").resize((W, H), Image.BILINEAR).convert("RGB")
+    # hạt phim: vài khung nhiễu xám quanh 128 để overlay
+    sc.fx_grain = []
+    if fx["grain"] > 0:
+        rng = np.random.default_rng(3)
+        for _ in range(6):
+            nse = 128 + rng.normal(0, 255 * fx["grain"], (H // 2, W // 2))
+            g = Image.fromarray(np.clip(nse, 0, 255).astype(np.uint8), "L").resize((W, H), Image.BILINEAR)
+            sc.fx_grain.append(g.convert("RGB"))
+    # vệt sáng ấm (light leak): dải mờ màu nhấn, rộng 2W để trượt ngang
+    if fx["leaks"] > 0:
+        rng = np.random.default_rng(8)
+        lw, lh = W // 4, H // 4
+        yy, xx = np.mgrid[0:lh, 0:2 * lw].astype(np.float32)
+        acc = np.zeros((lh, 2 * lw), np.float32)
+        for _ in range(5):
+            cx, cy = rng.uniform(0, 2 * lw), rng.uniform(-0.2, 1.2) * lh
+            rx, ry = rng.uniform(0.25, 0.5) * lw, rng.uniform(0.5, 1.0) * lh
+            acc += np.exp(-(((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2))
+        acc = np.clip(acc / acc.max(), 0, 1)
+        col = np.array(accent, np.float32)
+        leak = (acc[..., None] * col).astype(np.uint8)
+        sc.fx_leak = Image.fromarray(leak, "RGB").filter(ImageFilter.GaussianBlur(6)).resize((2 * W, H), Image.BILINEAR)
+    sc.fx_white = Image.new("RGB", (W, H), (255, 255, 255))
+    sc.fx_black = Image.new("RGB", (W, H), (0, 0, 0))
+
+
+def post_fx(sc, im, k, pulse):
+    fx = sc.fx
+    W, H, s, fps = sc.W, sc.H, sc.s, sc.fps
+    t = k / fps
+    aux = getattr(sc, "aux", None) or {}
+    b = float(pulse[k])
+    inten = intensity(sc, k)
+    # glow/bloom: lấy phần sáng ở độ phân giải 1/4, làm nhoè, cộng kiểu screen
+    if fx["bloom"] > 0:
+        small = im.resize((W // 4, H // 4), Image.BILINEAR)
+        arr = np.asarray(small, np.float32)
+        lum = arr.max(-1, keepdims=True)
+        br = arr * np.clip((lum - 150) / 105, 0, 1)
+        k_b = fx["bloom"] * (0.7 + 0.6 * b * inten)
+        glow = Image.fromarray(np.clip(br * k_b, 0, 255).astype(np.uint8), "RGB").filter(ImageFilter.GaussianBlur(5))
+        im = ImageChops.screen(im, glow.resize((W, H), Image.BILINEAR))
+    # tách màu RGB theo phách mạnh
+    d = int(round(fx["rgb_split"] * s * max(0.0, b - 0.35) / 0.65 * inten))
+    if d >= 1:
+        r, g, bl = im.split()
+        im = Image.merge("RGB", (ImageChops.offset(r, d, 0), g, ImageChops.offset(bl, -d, 0)))
+    # vệt sáng ấm: hiện quanh lúc vào drop + định kỳ trong đoạn căng
+    if fx["leaks"] > 0 and hasattr(sc, "fx_leak"):
+        a = 0.0
+        for dk in aux.get("drops", []):
+            if 0 <= k - dk < fps * 3:
+                a = max(a, math.sin(math.pi * (k - dk) / (fps * 3)))
+        per = (t % 16) / 3.0  # mỗi 16 s lướt một vệt 3 s
+        if per < 1:
+            a = max(a, math.sin(math.pi * per) * 0.7 * max(0.0, inten - fx["calm"]) / (1 - fx["calm"] + 1e-6))
+        if a > 0.03:
+            off = int((t * 60 * s) % W)
+            leak = sc.fx_leak.crop((off, 0, off + W, H))
+            lv = a * fx["leaks"] * 2
+            leak = leak.point(lambda v: min(255, int(v * lv)))
+            im = ImageChops.screen(im, leak)
+    # loé trắng khi vào drop
+    fl = float(aux["flash"][k]) if aux else 0.0
+    if fl > 0.02 and fx["flash"] > 0:
+        im = Image.blend(im, sc.fx_white, fl * fx["flash"])
+    if fx["vignette"] > 0:
+        im = ImageChops.multiply(im, sc.fx_vig)
+    if sc.fx_grain:
+        im = ImageChops.overlay(im, sc.fx_grain[(k // 2) % len(sc.fx_grain)])
+    # mở đầu / kết thúc mờ dần
+    k0, k1 = getattr(sc, "k_first", 0), getattr(sc, "k_last", None)
+    fade = 1.0
+    if fx["intro"] > 0:
+        fade = min(fade, (k - k0) / (fx["intro"] * fps))
+    if fx["outro"] > 0 and k1:
+        fade = min(fade, (k1 - 1 - k) / (fx["outro"] * fps))
+    if fade < 1:
+        im = Image.blend(sc.fx_black, im, max(0.0, fade))
+    return im
+
+
 STYLES = {"red-lyrics": (build_red_scene, render_red_frame),
           "center-card": (build_card_scene, render_card_frame)}
 
@@ -793,11 +991,14 @@ def build_scene(cfg, W, H, fps, n_frames):
     style = cfg.get("style", "red-lyrics")
     if style not in STYLES:
         raise SystemExit(f"Không có kiểu '{style}'. Chọn một trong: {', '.join(STYLES)}")
-    return STYLES[style][0](cfg, W, H, fps, n_frames)
+    sc = STYLES[style][0](cfg, W, H, fps, n_frames)
+    build_fx(sc, cfg, getattr(sc, "accent", (255, 150, 120)))
+    return sc
 
 
 def render_frame(sc, k, bars, env, pulse):
-    return STYLES[sc.style][1](sc, k, bars, env, pulse)
+    im = STYLES[sc.style][1](sc, k, bars, env, pulse)
+    return post_fx(sc, im, k, pulse)
 
 
 # =====================================================================
@@ -806,10 +1007,11 @@ def render_frame(sc, k, bars, env, pulse):
 _G = {}
 
 
-def _init(cfg, W, H, fps, n_frames, bars, env, pulse, enc):
+def _init(cfg, W, H, fps, n_frames, bars, env, pulse, enc, aux=None, k_first=0):
     """Mỗi tiến trình tự dựng lớp tĩnh (chạy được cả Windows, nơi không có fork)."""
     if "sc" not in _G:
         _G.update(sc=build_scene(cfg, W, H, fps, n_frames))
+    _G["sc"].aux, _G["sc"].k_first, _G["sc"].k_last = aux, k_first, n_frames
     _G.update(bars=bars, env=env, pulse=pulse, enc=enc)
 
 
@@ -854,7 +1056,11 @@ def render(cfg_path):
     n_frames = int(dur * fps)
     print(f"phân tích nhạc ({dur:.1f}s, {n_frames} khung)...", flush=True)
     sc = build_scene(cfg, W, H, fps, n_frames)
-    bars, env, pulse = analyze_audio(cfg["audio"], fps, n_frames, sc.n_bars)
+    bars, env, pulse, aux = analyze_audio(cfg["audio"], fps, n_frames, sc.n_bars)
+    k_first = int(start * fps)
+    sc.aux, sc.k_first, sc.k_last = aux, k_first, n_frames
+    if aux["drops"]:
+        print("  vào drop lúc:", ", ".join(f"{d // fps // 60}:{d // fps % 60:02d}" for d in aux["drops"]), flush=True)
     enc = {"preset": cfg.get("preset", "fast"), "crf": cfg.get("crf", 16)}
     _G.update(sc=sc, bars=bars, env=env, pulse=pulse, enc=enc)
     if cfg.get("preview_frame") is not None:  # chỉ xuất 1 khung hình để xem nhanh
@@ -864,7 +1070,6 @@ def render(cfg_path):
         print("xong:", out)
         return
     workers = cfg.get("workers") or os.cpu_count() or 2
-    k_first = int(start * fps)
     tmp = tempfile.mkdtemp(prefix="mviz_", dir=os.path.dirname(cfg["output"]) or ".")
     try:
         cuts = np.linspace(k_first, n_frames, workers + 1).astype(int)
@@ -875,7 +1080,7 @@ def render(cfg_path):
         if method == "spawn":
             _G.clear()
         with mp.get_context(method).Pool(len(jobs), initializer=_init,
-                                          initargs=(cfg, W, H, fps, n_frames, bars, env, pulse, _G.get("enc") or enc)) as pool:
+                                          initargs=(cfg, W, H, fps, n_frames, bars, env, pulse, enc, aux, k_first)) as pool:
             parts = pool.map(_worker, jobs)
         lst = os.path.join(tmp, "list.txt")
         with open(lst, "w") as f:
