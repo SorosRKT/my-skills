@@ -2,10 +2,23 @@
   "audio": "song.mp3",
   "output": "out.mp4",
   "cover": "cover.jpg",
-  "title": ["Hoa Phận Ái Lưu", "Chữ Vấn Chữ Vương"],
+  "title": [
+    "Hoa Phận Ái Lưu",
+    "Chữ Vấn Chữ Vương"
+  ],
   "tag": "remix",
   "subtitle": "Chân Caca / VH Remix",
-  "lyrics": ["Nhưng nay chẳng cùng", "phương hướng chẳng giữ", "lấy nhau chẳng còn", "khiêm nhường", "....."],
+  "lyrics": [
+    "Thay yêu chiều bằng cãi vã",
+    "Không ai nhận mình sai cả",
+    "Ai cũng là kẻ đáng thương chẳng",
+    "Ai soi được mình trong gương",
+    "Đôi ta lựa chọn buông tay",
+    "Buông câu từ không áy náy",
+    "Quên câu hẹn thề năm ấy",
+    "Sẽ giữ lấy nhau đến tận sau này"
+  ],
   "logo": "LOGO",
-  "watermark": "your name remix"
+  "watermark": "your name remix",
+  "block_seconds": 8
 }
