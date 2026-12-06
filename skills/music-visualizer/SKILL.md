@@ -51,12 +51,15 @@ bìa trái lời phải, drop thì bìa ra giữa" → `card-lyrics`. Chưa rõ 
 - Nền: đá vân cẩm thạch tối tự sinh (`background: "marble"`, mặc định) hoặc ảnh `background` làm mờ + tối;
   phủ lưới chấm li ti, trôi chậm, sáng theo phách. Hạt bokeh vàng bay lên + chòm sao vàng (điểm trôi, nối nhau).
 - Thẻ bìa bo góc, viền góc mảnh phía trên, dải kính mờ ở đáy ghi tên bài, ca sĩ, "edit by" + tên.
-- Hai bố cục, tự đổi theo nhạc (`layout: "auto"`):
-  - đoạn hát: bìa trái, bên phải tiêu đề to, ca sĩ, "♫ LYRICS", khối 4 dòng lời hiện từ nhoè sang nét;
-  - từ lúc vào drop tới khi nhạc lắng lại: bìa giữa, sóng nhạc thanh kẻ sọc hai bên (trái lệch lên, phải lệch xuống);
-  - sang drop bằng hiệu ứng xoáy + nhoè hướng tâm; quay lại bằng hiệu ứng phồng mắt cá.
+- Hai bố cục, tự đổi (`layout: "auto"`):
+  - đang hát: bìa trái, bên phải tiêu đề to, ca sĩ, "♫ LYRICS", khối lời hiện từ nhoè sang nét; câu dài tự
+    xuống 2 hàng, khối dài quá khung thì cuộn lên (`lyric_rows`, mặc định 6.2 hàng);
+  - không hát từ 6 s trở lên (nhạc dạo, drop, đoạn cuối): bìa giữa, sóng nhạc thanh kẻ sọc hai bên;
+  - không có lời: dùng mốc vào drop để đổi bố cục;
+  - sang bìa giữa bằng hiệu ứng xoáy + nhoè hướng tâm; quay lại bằng hiệu ứng phồng mắt cá.
 - Intro (~4.8 s, tắt bằng `intro_anim: false`): bìa nhỏ hiện từng ô pixel từ giữa ra → phóng to, nghiêng 3D →
   chữ trên dải hiện lộn xộn từng ký tự → thu về vị trí → sóng nhạc và chữ bên phải hiện dần.
+- Outro (4 s cuối): chữ mờ đi → bìa về giữa, nghiêng, thu nhỏ → tan thành ô pixel.
 - Không có lời thì bên phải chỉ có tiêu đề + ca sĩ. Ép một bố cục: `layout: "lyrics"` hoặc `"center"`.
 
 ## Chung (mọi kiểu)
@@ -96,6 +99,21 @@ Cần `ffmpeg`, Python 3 có `Pillow` và `numpy` (`pip install pillow numpy` n�
    `ffmpeg -ss 2 -t 1.5 -i out.mp4 -vf "fps=10,scale=480:-2,tile=5x3" -frames:v 1 sheet.jpg` để soi chuyển động.
 4. Bỏ `duration` để dựng cả bài. Tốc độ trên máy cloud 4 nhân (có hậu kỳ): 1 phút video ≈ 2–2.5 phút dựng.
    Bài 4–5 phút thì chạy nền và báo người dùng thời gian chờ.
+
+## Khớp lời với nhạc (người dùng chỉ đưa lời, không có .lrc)
+
+Nhạc remix to thì máy nghe trực tiếp sẽ bịa ra lời, nên phải tách giọng trước. `scripts/align_lyrics.py`:
+tách giọng (Demucs) → nghe lấy mốc từng từ (faster-whisper `medium`, tiếng Việt) → khớp với lời người dùng đưa
+(giữ chữ của người dùng, chỉ lấy thời gian; câu hát lặp lại cũng khớp), tự chèn câu máy nghe sót trong cùng khổ,
+ngắt khối theo khổ và chỗ nghỉ dài (dòng LRC trống = ẩn lời).
+```bash
+pip install demucs faster-whisper
+python3 "$HOME/.claude/skills/music-visualizer/scripts/align_lyrics.py" song.mp3 loi.txt song.lrc --save-json nghe.json
+```
+- `loi.txt`: mỗi câu một dòng, khổ cách nhau dòng trống. Sửa chữ viết tắt ("ko" → "không") và tách câu quá dài trước.
+- Bài 8 phút trên 4 nhân: tách giọng ~3 phút, nghe ~8 phút. Sửa `loi.txt` rồi khớp lại nhanh bằng `--from-json nghe.json`.
+- Đọc bảng in ra: câu nào khớp điểm thấp, câu "chèn câu sót", đoạn máy nghe ra lời lạ (thường là đoạn mashup
+  bài khác không có trong lời) → báo người dùng. Mốc có thể lệch ~0.5 s; nhờ người dùng xem lại.
 
 ## Ảnh nhỏ / mờ: phóng to bằng AI (tuỳ chọn)
 

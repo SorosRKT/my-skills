@@ -318,9 +318,8 @@ def parse_lrc(path):
     for line in open(path, encoding="utf-8-sig"):
         tags = re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", line)
         text = re.sub(r"\[[^\]]*\]", "", line).strip()
-        for m, s in tags:
-            if text:
-                out.append((int(m) * 60 + float(s), text))
+        for m, s in tags:  # dòng có mốc nhưng trống = ngắt khối (ẩn lời tới câu sau)
+            out.append((int(m) * 60 + float(s), text))
     return sorted(out)
 
 
@@ -331,13 +330,23 @@ def lyric_schedule(cfg, duration):
     blocks = []
     if cfg.get("lrc"):
         items = parse_lrc(cfg["lrc"])
-        for i in range(0, len(items), per):
-            grp = items[i:i + per]
-            start = grp[0][0]
-            end = items[i + per][0] if i + per < len(items) else duration
-            lines = [(t, max(start, tt)) for tt, t in grp]
-            blocks.append({"start": start, "end": end, "lines": lines,
-                           "dots_t": lines[-1][1] + reveal})
+        grp = []
+
+        def close(end):
+            if grp:
+                start = grp[0][0]
+                lines = [(t, max(start, tt)) for tt, t in grp]
+                blocks.append({"start": start, "end": end, "lines": lines, "dots_t": lines[-1][1] + reveal})
+            grp.clear()
+
+        for tt, text in items:
+            if not text:
+                close(tt)
+                continue
+            if len(grp) >= per:
+                close(tt)
+            grp.append((tt, text))
+        close(duration)
     elif cfg.get("lyrics"):
         lines = [l for l in cfg["lyrics"] if l.strip(". ")]
         groups = [lines[i:i + per] for i in range(0, len(lines), per)] or [[]]
@@ -1063,6 +1072,8 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     sc.rev_sharp = sc.card_nt.resize((rs, rs), Image.LANCZOS)
     g = 12
     sc.rev_pix = sc.rev_sharp.resize((g * 3, g * 3), Image.BILINEAR).resize((rs, rs), Image.NEAREST)
+    sc.rev_full = sc.card_full.resize((rs, rs), Image.LANCZOS)
+    sc.rev_full_pix = sc.rev_full.resize((g * 3, g * 3), Image.BILINEAR).resize((rs, rs), Image.NEAREST)
     gy, gx = np.mgrid[0:g, 0:g].astype(np.float32)
     dist = np.sqrt((gx - (g - 1) / 2) ** 2 + (gy - (g - 1) / 2) ** 2) / ((g - 1) / 2 * 1.42)
     sc.rev_t = 0.08 + 0.6 * dist + rng.uniform(0, 0.28, (g, g))
@@ -1078,6 +1089,7 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     sc.layout_mode = cfg.get("layout", "auto")
     sc.intro_on = cfg.get("intro_anim", True)
     sc.intro_len = 4.8
+    sc.outro_len = 4.0
     # chữ bên phải
     tx = int(cfg.get("text_x", 1000) * s)
     maxw = W - tx - int(70 * s)
@@ -1113,8 +1125,9 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
         y += int(70 * s)
     sc.text_els = els
     sc.lyr_y = y + int(6 * s)
-    sc.lyr_step = int(52 * s)
-    sc.lyr_font = (F["bold"], int(40 * s))
+    sc.lyr_step = int(50 * s)
+    sc.lyr_font = (F["bold"], int(38 * s))
+    sc.lyr_rows = min(cfg.get("lyric_rows", 6.2), (H * 0.95 - sc.lyr_y) / sc.lyr_step - 1)  # số hàng lời tối đa
     sc.blocks = lyric_schedule(cfg, n_frames / fps + 1) if sc.has_lyrics else []
     sc.line_cache = {}
     return sc
@@ -1129,6 +1142,23 @@ def cl_schedule(sc):
     k_free = getattr(sc, "k_first", 0) + int((sc.intro_len + 1.5) * fps) if sc.intro_on else 0
     if sc.layout_mode == "center":
         lay[:] = 1
+    elif sc.layout_mode == "auto" and sc.blocks:
+        # có lời: đang hát thì bìa trái + lời, khoảng không hát từ 6 s trở lên (intro/drop/outro) thì bìa giữa
+        lay[:] = 1
+        for blk in sc.blocks:
+            lay[max(0, int((blk["start"] - 1.0) * fps)):min(n, int(blk["end"] * fps))] = 0
+        k = 0
+        while k < n:
+            if lay[k] == 1:
+                j = k
+                while j < n and lay[j] == 1:
+                    j += 1
+                if j - k < 6 * fps and k > 0 and j < n:
+                    lay[k:j] = 0
+                k = j
+            else:
+                k += 1
+        lay[:k_free] = lay[min(k_free, n - 1)]
     elif sc.layout_mode == "auto" and getattr(sc, "aux", None):
         sec = sc.aux["section"]
         for d in sorted(sc.aux["drops"]):
@@ -1142,6 +1172,9 @@ def cl_schedule(sc):
                 j += 1
             end = j - low + 1 if low >= fps else n
             lay[d:max(d + 1, end)] = 1
+    if sc.intro_on:  # không đổi bố cục trong outro
+        ko = max(0, n - int((sc.outro_len + 1.0) * fps))
+        lay[ko:] = lay[ko]
     sc.cl_lay = lay
     sc.cl_sw = [k for k in range(1, n) if lay[k] != lay[k - 1]]
 
@@ -1177,14 +1210,32 @@ def cl_warp(sc, im, kind, p):
 
 
 def cl_line_tile(sc, text):
+    """Ảnh một câu lời; câu dài thì xuống 2 hàng (giữ cỡ chữ). Trả về (ảnh, lệch x, lệch y, số hàng)."""
     t = sc.line_cache.get(text)
     if t is None:
         path, size = sc.lyr_font
         fnt = font(path, size, 700)
-        while fnt.getlength(text) > sc.text_maxw and size > 18:
-            size -= 2
-            fnt = font(path, size, 700)
-        t = text_tile(text, fnt, (255, 255, 255), (255, 255, 255), (255, 225, 180), int(6 * sc.s), 0.35)
+        rows = [text]
+        if fnt.getlength(text) > sc.text_maxw:
+            small = font(path, int(size * 0.88), 700)
+            if small.getlength(text) <= sc.text_maxw:
+                fnt = small
+            else:
+                ws = text.split()
+                cut = min(range(1, len(ws)), key=lambda i: max(fnt.getlength(" ".join(ws[:i])), fnt.getlength(" ".join(ws[i:]))))
+                rows = [" ".join(ws[:cut]), " ".join(ws[cut:])]
+                while max(fnt.getlength(r) for r in rows) > sc.text_maxw and size > 18:
+                    size -= 2
+                    fnt = font(path, size, 700)
+        tiles = [text_tile(r, fnt, (255, 255, 255), (255, 255, 255), (255, 225, 180), int(6 * sc.s), 0.35) for r in rows]
+        if len(tiles) == 1:
+            t = tiles[0] + (1,)
+        else:
+            w = max(tl[0].width for tl in tiles)
+            img = Image.new("RGBA", (w, tiles[0][0].height + sc.lyr_step), (0, 0, 0, 0))
+            img.alpha_composite(tiles[0][0], (0, 0))
+            img.alpha_composite(tiles[1][0], (0, sc.lyr_step))
+            t = (img, tiles[0][1], tiles[0][2], 2)
         if len(sc.line_cache) > 64:
             sc.line_cache.clear()
         sc.line_cache[text] = t
@@ -1285,6 +1336,27 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
                     dd.text((x, y), ch, font=fnt, fill=(255, 255, 255, 255))
         elif t_in < 2.0:
             card = sc.card_nt
+    t_out = (getattr(sc, "k_last", 10 ** 9) - 1 - k) / fps
+    outro = sc.intro_on and t_out < sc.outro_len and not intro
+    text_a = 1.0
+    reveal_src = (sc.rev_sharp, sc.rev_pix)
+    if outro:
+        text_a = ease_io((t_out - 3.0) / 0.8)
+        eq_a = ease_io((t_out - 2.6) / 0.5)
+        if t_out >= 1.8:
+            u = ease_io((sc.outro_len - t_out) / (sc.outro_len - 1.8))
+            tx_, ty_ = tx_ + (W / 2 - tx_) * u, ty_ + (H / 2 - ty_) * u
+            scale = 1 + 0.2 * u
+            yaw, pitch = 14 * u, -7 * u
+        elif t_out >= 1.0:
+            u = ease_io((1.8 - t_out) / 0.8)
+            tx_, ty_ = W / 2, H / 2
+            scale = 1.2 - 0.7 * u
+            yaw, pitch = 14 * (1 - u), -7 * (1 - u)
+        else:  # tan thành ô pixel (ngược intro)
+            tx_, ty_ = W / 2, H / 2
+            reveal = max(0.0, t_out)
+            reveal_src = (sc.rev_full, sc.rev_full_pix)
     dxs, dys = shake_xy(t, 5 * s * b * inten)
     cx, cy = tx_ + dxs, ty_ + dys
 
@@ -1331,8 +1403,8 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
         m_old = Image.fromarray(((on & ~fresh) * 255).astype(np.uint8), "L").resize((rs, rs), Image.NEAREST)
         m_new = Image.fromarray((fresh * 255).astype(np.uint8), "L").resize((rs, rs), Image.NEAREST)
         out = Image.new("RGBA", (rs, rs), (0, 0, 0, 0))
-        out.paste(sc.rev_pix, (0, 0), m_new)
-        out.paste(sc.rev_sharp, (0, 0), ImageChops.multiply(sc.rev_sharp.getchannel("A"), m_old))
+        out.paste(reveal_src[1], (0, 0), m_new)
+        out.paste(reveal_src[0], (0, 0), ImageChops.multiply(reveal_src[0].getchannel("A"), m_old))
         frame.alpha_composite(out, (int(cx - rs / 2), int(cy - rs / 2)))
     else:
         if abs(scale - 1) > 0.002:
@@ -1347,29 +1419,51 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
         frame.alpha_composite(img, (int(cx - ccx), int(cy - ccy)))
 
     # chữ bên phải (chỉ ở bố cục có lời)
-    if lay == 0 and not (intro and t_in < 4.4):
+    if lay == 0 and not (intro and t_in < 4.4) and text_a > 0.01:
         # mốc bắt đầu đoạn có lời hiện tại
         seg0 = max([sw for sw in sc.cl_sw if sw <= k] + [getattr(sc, "k_first", 0)])
         T0 = seg0 / fps + (4.4 if sc.intro_on and seg0 == getattr(sc, "k_first", 0) else 0.3)
         n_el = len(sc.text_els)
         for i, (tile, x, y) in enumerate(sc.text_els):
-            ee = ease_out((t - T0 - 0.1 * i) / 0.5)
+            ee = ease_out((t - T0 - 0.1 * i) / 0.5) * text_a
             if ee > 0.01:
                 frame.alpha_composite(blur_in(tile, ee, s), (int(x), int(y + (1 - ee) * 14 * s)))
         for blk in sc.blocks:
             if not (blk["start"] - 0.05 <= t < blk["end"]):
                 continue
             fade = min(1.0, (blk["end"] - t) / 0.3)
-            for j, (txt, tr) in enumerate(blk["lines"]):
-                tr = max(tr, T0 + 0.1 * (n_el + j))
-                ee = ease_out((t - tr) / 0.45) * fade
+            lines = [(txt.upper(), max(tr, T0 + 0.1 * (n_el + j))) for j, (txt, tr) in enumerate(blk["lines"])]
+            tiles = [cl_line_tile(sc, txt) for txt, _ in lines]
+            rows = [tl[3] for tl in tiles]
+            cum = [0]
+            for r in rows:
+                cum.append(cum[-1] + r + 0.35)  # cách thêm giữa các câu (khác với xuống hàng trong một câu)
+
+            def first_vis(i):  # câu đầu còn hiện khi đã hiện tới câu i (cuộn lên nếu quá khung)
+                f = 0
+                while cum[i + 1] - cum[f] > sc.lyr_rows and f < i:
+                    f += 1
+                return f
+
+            last = max([j for j, (_, tr) in enumerate(lines) if tr <= t] + [0])
+            f_now, f_prev = first_vis(last), first_vis(max(0, last - 1))
+            u = ease_io((t - lines[last][1]) / 0.35)
+            off = cum[f_prev] + (cum[f_now] - cum[f_prev]) * u
+            for j, (txt, tr) in enumerate(lines):
+                if j < f_prev:
+                    continue
+                ee = ease_out((t - tr) / 0.45) * fade * text_a
+                if j < f_now:
+                    ee *= 1 - u
+                tile, ox, oy, _ = tiles[j]
+                y = sc.lyr_y + (cum[j] - off) * sc.lyr_step
+                ee *= min(1.0, max(0.0, (y - sc.lyr_y + sc.lyr_step) / sc.lyr_step))  # mờ khi cuộn lên quá mép
                 if ee > 0.01:
-                    tile, ox, oy = cl_line_tile(sc, txt.upper())
-                    frame.alpha_composite(blur_in(tile, ee, s),
-                                          (int(sc.text_x + ox), int(sc.lyr_y + j * sc.lyr_step + oy + (1 - ee) * 12 * s)))
+                    frame.alpha_composite(blur_in(tile, ee, s), (int(sc.text_x + ox), int(y + oy + (1 - ee) * 12 * s)))
             if t >= max(blk["dots_t"], T0):
-                tile, ox, oy = cl_line_tile(sc, "...")
-                frame.alpha_composite(scale_alpha(tile, fade), (int(sc.text_x + ox), int(sc.lyr_y + len(blk["lines"]) * sc.lyr_step + oy)))
+                tile, ox, oy, _ = cl_line_tile(sc, "...")
+                y = sc.lyr_y + (cum[-1] - off) * sc.lyr_step
+                frame.alpha_composite(scale_alpha(tile, fade * text_a), (int(sc.text_x + ox), int(y + oy)))
             break
 
     im = frame.convert("RGB")
@@ -1526,7 +1620,7 @@ STYLES = {"red-lyrics": (build_red_scene, render_red_frame),
           "center-card": (build_card_scene, render_card_frame),
           "card-lyrics": (build_cardlyrics_scene, render_cardlyrics_frame)}
 # mặc định hậu kỳ riêng từng kiểu (config "fx" vẫn ghi đè được)
-STYLE_FX = {"card-lyrics": {"intro": 0.3, "flash": 0.3, "leaks": 0.25}}
+STYLE_FX = {"card-lyrics": {"intro": 0.3, "outro": 0.8, "flash": 0.3, "leaks": 0.25}}
 
 
 def build_scene(cfg, W, H, fps, n_frames):
