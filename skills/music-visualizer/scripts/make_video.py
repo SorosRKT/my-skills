@@ -503,6 +503,13 @@ def render_frame(sc, k, bars, env, pulse):
 _G = {}
 
 
+def _init(cfg, W, H, fps, n_frames, bars, env, pulse, enc):
+    """Mỗi tiến trình tự dựng lớp tĩnh (chạy được cả Windows, nơi không có fork)."""
+    if "sc" not in _G:
+        _G.update(sc=build_scene(cfg, W, H, fps, n_frames))
+    _G.update(bars=bars, env=env, pulse=pulse, enc=enc)
+
+
 def _worker(args):
     idx, k0, k1, out_path = args
     sc, bars, env, pulse, enc = _G["sc"], _G["bars"], _G["env"], _G["pulse"], _G["enc"]
@@ -545,8 +552,8 @@ def render(cfg_path):
     print(f"phân tích nhạc ({dur:.1f}s, {n_frames} khung)...", flush=True)
     sc = build_scene(cfg, W, H, fps, n_frames)
     bars, env, pulse = analyze_audio(cfg["audio"], fps, n_frames, sc.n_bars)
-    _G.update(sc=sc, bars=bars, env=env, pulse=pulse,
-              enc={"preset": cfg.get("preset", "veryfast"), "crf": cfg.get("crf", 20)})
+    enc = {"preset": cfg.get("preset", "veryfast"), "crf": cfg.get("crf", 20)}
+    _G.update(sc=sc, bars=bars, env=env, pulse=pulse, enc=enc)
     if cfg.get("preview_frame") is not None:  # chỉ xuất 1 khung hình để xem nhanh
         k = int(float(cfg["preview_frame"]) * fps)
         out = os.path.splitext(cfg["output"])[0] + f"_t{cfg['preview_frame']}.png"
@@ -561,12 +568,15 @@ def render(cfg_path):
         jobs = [(i, cuts[i], cuts[i + 1], os.path.join(tmp, f"part{i:02d}.mp4")) for i in range(workers)
                 if cuts[i + 1] > cuts[i]]
         print(f"dựng hình bằng {len(jobs)} tiến trình...", flush=True)
-        ctx = mp.get_context("fork")
-        with ctx.Pool(len(jobs)) as pool:
+        method = "fork" if "fork" in mp.get_all_start_methods() else "spawn"
+        if method == "spawn":
+            _G.clear()
+        with mp.get_context(method).Pool(len(jobs), initializer=_init,
+                                          initargs=(cfg, W, H, fps, n_frames, bars, env, pulse, _G.get("enc") or enc)) as pool:
             parts = pool.map(_worker, jobs)
         lst = os.path.join(tmp, "list.txt")
         with open(lst, "w") as f:
-            f.writelines(f"file '{p}'\n" for p in parts)
+            f.writelines("file '%s'\n" % p.replace("\\", "/") for p in parts)
         cmd = ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst,
                "-ss", str(start), "-i", cfg["audio"], "-map", "0:v", "-map", "1:a", "-c:v", "copy",
                "-c:a", "aac", "-b:a", "320k", "-shortest", "-movflags", "+faststart", cfg["output"]]
@@ -577,4 +587,8 @@ def render(cfg_path):
 
 
 if __name__ == "__main__":
+    try:
+        sys.stdout.reconfigure(errors="replace")
+    except Exception:
+        pass
     render(sys.argv[1])
