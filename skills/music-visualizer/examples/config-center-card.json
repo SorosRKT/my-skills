@@ -1,0 +1,12 @@
+{
+  "style": "center-card",
+  "audio": "song.mp3",
+  "output": "out.mp4",
+  "cover": "cover.jpg",
+  "background": "background.jpg",
+  "title": ["Tên Bài Hát (Remix)"],
+  "subtitle": "Ca sĩ ft Ca sĩ 2",
+  "edit_by": "tên người edit",
+  "logo_left": "logo-trai.png",
+  "logo_right": "logo-phai.png"
+}

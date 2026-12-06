@@ -1,4 +1,5 @@
 {
+  "style": "red-lyrics",
   "audio": "song.mp3",
   "output": "out.mp4",
   "cover": "cover.jpg",

@@ -175,20 +175,21 @@ def sweep_streak(size):
 # =====================================================================
 # hạt sáng
 # =====================================================================
-def particles(W, H, n, seed, color):
-    """Lớp hạt bokeh lặp liền theo chiều dọc (cao 2H) để cuộn vô tận; dày hơn ở nửa dưới."""
+def particles(W, H, n, seed, color, sizes=(3, 5, 7, 10, 14, 20), probs=(.22, .24, .2, .16, .11, .07),
+              bottom_bias=True):
+    """Lớp hạt bokeh lặp liền theo chiều dọc (cao 2H) để cuộn vô tận; mặc định dày hơn ở nửa dưới."""
     rng = np.random.default_rng(seed)
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     for _ in range(n):
-        r = int(rng.choice([3, 5, 7, 10, 14, 20], p=[.22, .24, .2, .16, .11, .07]))
+        r = int(rng.choice(list(sizes), p=list(probs)))
         x = rng.uniform(0, W)
-        y = H * (1 - rng.beta(1.0, 1.6))  # nghiêng về phía dưới
+        y = H * (1 - rng.beta(1.0, 1.6)) if bottom_bias else rng.uniform(0, H)
         a = int(rng.uniform(70, 220))
         dot = Image.new("RGBA", (r * 8, r * 8), (0, 0, 0, 0))
         ImageDraw.Draw(dot).ellipse([r * 2.6, r * 2.6, r * 5.4, r * 5.4], fill=color + (a,))
         dot = dot.filter(ImageFilter.GaussianBlur(r * 0.85))
         core = Image.new("RGBA", dot.size, (0, 0, 0, 0))
-        ImageDraw.Draw(core).ellipse([r * 3.5, r * 3.5, r * 4.5, r * 4.5], fill=(255, 140, 150, min(255, a)))
+        ImageDraw.Draw(core).ellipse([r * 3.5, r * 3.5, r * 4.5, r * 4.5], fill=tuple(int(c + (255 - c) * 0.6) for c in color) + (min(255, a),))
         dot.alpha_composite(core.filter(ImageFilter.GaussianBlur(max(1, r * 0.25))))
         px = int(x - r * 4)
         for dy in (0, -H, H):
@@ -312,10 +313,11 @@ class Scene:
     pass
 
 
-def build_scene(cfg, W, H, fps, n_frames):
+def build_red_scene(cfg, W, H, fps, n_frames):
     F = cfg["fonts"]
     s = W / 1920
     sc = Scene()
+    sc.style = "red-lyrics"
     sc.W, sc.H, sc.fps, sc.s = W, H, fps, s
     m = int(40 * s)
     sc.margin = m
@@ -419,7 +421,7 @@ def wipe(tile, r, edge):
     return out
 
 
-def render_frame(sc, k, bars, env, pulse):
+def render_red_frame(sc, k, bars, env, pulse):
     W, H, fps, s = sc.W, sc.H, sc.fps, sc.s
     t = k / fps
     e, b = float(env[k]), float(pulse[k])
@@ -498,6 +500,305 @@ def render_frame(sc, k, bars, env, pulse):
 
 
 # =====================================================================
+# KIỂU 2: "center-card" — thẻ bìa ở giữa, viền mảnh vỡ nhảy theo nhạc,
+# sóng nhạc đối xứng hai bên, nền ảnh mờ, chấm sáng + vòng sáng
+# =====================================================================
+def fit_cover(im, W, H):
+    """Cắt ảnh cho phủ kín khung W×H (giữ tỉ lệ)."""
+    w, h = im.size
+    k = max(W / w, H / h)
+    im = im.resize((max(W, int(w * k + 0.5)), max(H, int(h * k + 0.5))), Image.LANCZOS)
+    x, y = (im.width - W) // 2, (im.height - H) // 2
+    return im.crop((x, y, x + W, y + H))
+
+
+def load_logo(path, height):
+    if not path or not os.path.exists(path):
+        return None
+    im = Image.open(path).convert("RGBA")
+    return im.resize((max(1, int(im.width * height / im.height)), height), Image.LANCZOS)
+
+
+def card_panel(size, s, F, title, artist, edit_label, edit_name, color_top, color_bot):
+    """Dải sóng cong ở đáy thẻ bìa + chữ (tên bài, ca sĩ, Edit By)."""
+    layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    xs = np.arange(size, dtype=np.float32)
+    # mép trên của dải: cao bên trái, võng xuống bên phải (đường cong chữ S)
+    top = size * (0.735 + 0.075 * (1 - np.cos(np.pi * xs / size)) / 2
+                  - 0.025 * np.sin(2 * np.pi * xs / size))
+    yy = np.arange(size, dtype=np.float32)[:, None]
+    inside = np.clip((yy - top[None, :]) / 2.0, 0, 1)
+    tcol = np.clip((yy - size * 0.72) / (size * 0.28), 0, 1)
+    ct, cb = np.array(color_top, np.float32), np.array(color_bot, np.float32)
+    rgb = ct + (cb - ct) * tcol[..., None]
+    rgb = np.broadcast_to(rgb, (size, size, 3))
+    a = (inside * 255).astype(np.uint8)
+    layer = Image.fromarray(np.dstack([rgb.astype(np.uint8), a]), "RGBA")
+    # bóng mờ ngay trên mép cong cho có chiều sâu
+    sh = np.clip(1 - np.abs(yy - top[None, :] + 6 * s) / (12 * s), 0, 1) * (yy < top[None, :]) * 120
+    shadow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    shadow.putalpha(Image.fromarray(sh.astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(4 * s)))
+    out = Image.alpha_composite(shadow, layer)
+    d = ImageDraw.Draw(out)
+    pad = int(size * 0.028)
+    tf = font(F["bold"], int(size * 0.042), 700)
+    af = font(F["bold"], int(size * 0.027), 500)
+    ef = font(F["bold"], int(size * 0.03), 300)
+    if title:
+        d.text((pad, int(size * 0.895)), title, font=tf, fill=(255, 255, 255, 255), anchor="lm")
+    if artist:
+        d.text((pad + 2, int(size * 0.948)), artist, font=af, fill=(235, 240, 245, 235), anchor="lm")
+    if edit_name:
+        ex = size - pad - int(size * 0.02)
+        d.text((ex, int(size * 0.905)), edit_label, font=ef, fill=(225, 232, 238, 230), anchor="rm")
+        d.text((ex, int(size * 0.95)), edit_name, font=ef, fill=(225, 232, 238, 230), anchor="rm")
+    return out
+
+
+def ring_events(duration, seed, W, H, s, every=0.55):
+    """Vòng sáng rỗng hiện lên rồi tắt quanh thẻ bìa (có thêm vệt sáng mảnh)."""
+    rng = np.random.default_rng(seed)
+    ev, t = [], 0.3
+    while t < duration:
+        ang = rng.uniform(0, 2 * np.pi)
+        rad = rng.uniform(380, 640) * s
+        ev.append({"t": t, "life": rng.uniform(1.1, 1.9),
+                   "x": W / 2 + math.cos(ang) * rad * 1.25, "y": H / 2 + math.sin(ang) * rad * 0.8,
+                   "r": rng.uniform(12, 26) * s, "streak": rng.random() < 0.45,
+                   "sa": rng.uniform(-0.9, -0.4)})
+        t += rng.uniform(every * 0.5, every * 1.5)
+    return ev
+
+
+def ring_sprite(r, s):
+    R = int(r * 2.6)
+    im = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    wdt = max(2, int(r * 0.22))
+    d.ellipse([R - r, R - r, R + r, R + r], outline=(255, 255, 255, 255), width=wdt)
+    glow = im.filter(ImageFilter.GaussianBlur(r * 0.35))
+    return Image.alpha_composite(glow, im), R
+
+
+def build_card_scene(cfg, W, H, fps, n_frames):
+    F = cfg["fonts"]
+    s = W / 1920
+    sc = Scene()
+    sc.style = "center-card"
+    sc.W, sc.H, sc.fps, sc.s = W, H, fps, s
+    # nền: ảnh nền riêng, không có thì làm mờ ảnh bìa
+    m = int(50 * s)
+    sc.margin = m
+    src = cfg.get("background") or cfg.get("cover")
+    if src and os.path.exists(src):
+        bg = fit_cover(Image.open(src).convert("RGB"), W + 2 * m, H + 2 * m)
+    else:
+        bg = background(W + 2 * m, H + 2 * m, (10, 25, 40), (30, 70, 90), cfg.get("seed", 7))
+    blur = cfg.get("background_blur", 14 if cfg.get("background") else 28)
+    bg = bg.filter(ImageFilter.GaussianBlur(blur * s))
+    dark = np.asarray(bg, np.float32)
+    yy, xx = np.mgrid[0:bg.height, 0:bg.width].astype(np.float32)
+    vig = np.sqrt(((xx - bg.width / 2) / (bg.width / 2)) ** 2 + ((yy - bg.height / 2) / (bg.height / 2)) ** 2)
+    vig = np.clip(1.08 - 0.45 * vig, 0.35, 1)[..., None]
+    k_dark = cfg.get("background_dim", 0.78)
+    sc.bg_dark = Image.fromarray(np.clip(dark * vig * k_dark, 0, 255).astype(np.uint8))
+    sc.bg_bright = Image.fromarray(np.clip(dark * vig * min(1.25, k_dark * 1.22) + 6, 0, 255).astype(np.uint8))
+    sc.zoom_amp = cfg.get("background_zoom", 0.03)
+
+    # thẻ bìa
+    size = int(cfg.get("card_size", 695) * s)
+    radius = int(22 * s)
+    card, mask = cover_image(cfg.get("cover"), size, radius)
+    panel = card_panel(size, s, F, cfg["title"][0] if isinstance(cfg.get("title"), list) else cfg.get("title", ""),
+                       cfg.get("subtitle", ""), cfg.get("edit_label", "Edit By"), cfg.get("edit_by", ""),
+                       hex_rgb(cfg.get("panel_top", "#17394a")), hex_rgb(cfg.get("panel_bottom", "#0b1d28")))
+    card = Image.alpha_composite(card, panel)
+    card.putalpha(ImageChops.multiply(card.getchannel("A"), mask))
+    sc.card, sc.card_mask = card, mask
+    sc.card_white = Image.new("RGBA", (size, size), (255, 255, 255, 0))
+    sc.card_white.putalpha(mask)
+    sc.shadow, sc.shadow_pad = card_shadow(size, mask, radius)
+    sc.card_center = (W // 2, H // 2)
+
+    # viền mảnh vỡ: chọn sẵn vị trí mảnh trên 4 cạnh
+    rng = np.random.default_rng(cfg.get("seed", 7) + 5)
+    shards = []
+    gap = 4 * s
+    half = size / 2 + gap
+    per_side = cfg.get("shards_per_side", 26)
+    for side in range(4):
+        for j in range(per_side):
+            u = (j + rng.uniform(0.1, 0.9)) / per_side  # 0..1 dọc cạnh
+            dc = abs(u - 0.5) * 2  # 0 ở giữa cạnh, 1 ở góc
+            if rng.random() < dc ** 1.4 * 0.95:  # thưa dần về phía góc
+                continue
+            shards.append({"side": side, "u": u, "dc": dc, "w": rng.uniform(16, 34) * s,
+                           "skew": rng.choice([-1, 1]) * rng.uniform(0.5, 1.1), "gain": rng.uniform(0.6, 1.2),
+                           "seed": int(rng.integers(1 << 30))})
+    sc.shards, sc.shard_half = shards, half
+
+    # sóng nhạc hai bên
+    sc.side_n = cfg.get("side_lines", 30)
+    sc.side_gap = 11 * s
+    sc.side_w = max(2, int(4 * s))
+    sc.side_hmax = 200 * s
+    sc.side_cx = (int(W / 2 - size / 2 - 60 * s - sc.side_n * sc.side_gap / 2),
+                  int(W / 2 + size / 2 + 60 * s + sc.side_n * sc.side_gap / 2))
+
+    # chấm sáng + vòng sáng
+    sc.stars = particles(W, H, cfg.get("particles", 55), 11, (255, 255, 255), sizes=[2, 3, 4, 5],
+                         probs=[.35, .35, .2, .1], bottom_bias=False)
+    sc.star_speed = cfg.get("particle_speed", 12) * s
+    sc.rings = ring_events(n_frames / fps + 2, cfg.get("seed", 7) + 9, W, H, s)
+    sc.ring_cache = {}
+
+    # logo 2 góc
+    lh = int(cfg.get("logo_height", 110) * s)
+    sc.logo_l = load_logo(cfg.get("logo_left"), lh)
+    sc.logo_r = load_logo(cfg.get("logo_right"), lh)
+    sc.logo_text = None
+    if cfg.get("logo") and not (sc.logo_l or sc.logo_r):
+        lt = Image.new("RGBA", (W, int(160 * s)), (0, 0, 0, 0))
+        glow_text(lt, (int(45 * s), int(50 * s)), cfg["logo"], font(F["bold"], int(64 * s), 800),
+                  (255, 255, 255), (255, 255, 255), (0, 0, 0), 6)
+        sc.logo_text = lt
+    sc.n_bars = 48
+    return sc
+
+
+def draw_shards(sc, k, bars, zoom):
+    size = sc.card.width * zoom
+    half = sc.shard_half * zoom
+    R = int(half + 90 * sc.s)
+    layer = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    nb = bars.shape[1]
+    frame_seed = k // 2  # đổi hình mỗi 2 khung, nhìn như mảnh vỡ lấp lánh
+    for sh in sc.shards:
+        band = int(sh["dc"] * (nb - 1) * 0.75)
+        v = float(bars[k, band])
+        L = (9 + 34 * v ** 1.2) * sc.s * sh["gain"] * (1 - 0.45 * sh["dc"])
+        if L < 10 * sc.s:
+            continue
+        r2 = np.random.default_rng(sh["seed"] + frame_seed)
+        jl = r2.uniform(0.7, 1.15)
+        w = sh["w"] * r2.uniform(0.75, 1.2)
+        u = (sh["u"] - 0.5) * 2 * (half - 10 * sc.s)
+        side = sh["side"]
+        if side == 0:   px, py, nx, ny, tx, ty = u, -half, 0, -1, 1, 0
+        elif side == 1: px, py, nx, ny, tx, ty = half, u, 1, 0, 0, 1
+        elif side == 2: px, py, nx, ny, tx, ty = -u, half, 0, 1, -1, 0
+        else:           px, py, nx, ny, tx, ty = -half, -u, -1, 0, 0, -1
+        Lj = L * jl
+        sk = (sh["skew"] + r2.uniform(-0.25, 0.25)) * w
+        a1, a2 = r2.uniform(0.75, 1.0), r2.uniform(0.45, 0.8)
+        pts = [(px - tx * w / 2, py - ty * w / 2),
+               (px + tx * w / 2, py + ty * w / 2),
+               (px + tx * (w / 2 + sk) + nx * Lj * a1, py + ty * (w / 2 + sk) + ny * Lj * a1),
+               (px + tx * (-w / 2 + sk * 0.8) + nx * Lj * a2, py + ty * (-w / 2 + sk * 0.8) + ny * Lj * a2)]
+        pts = [(R + x, R + y) for x, y in pts]
+        d.polygon([(x + 2 * sc.s, y + 3 * sc.s) for x, y in pts], fill=(0, 0, 0, 70))
+        d.polygon(pts, fill=(250, 252, 255, 240))
+    return layer, R
+
+
+def render_card_frame(sc, k, bars, env, pulse):
+    W, H, fps, s = sc.W, sc.H, sc.fps, sc.s
+    t = k / fps
+    e, b = float(env[k]), float(pulse[k])
+    m = sc.margin
+    # nền: trôi + zoom chậm, sáng nhẹ theo nhạc
+    z = 1 + sc.zoom_amp * (0.5 + 0.5 * math.sin(2 * math.pi * t / 23))
+    cw, ch = int(W / z), int(H / z)
+    ox = m + (sc.bg_dark.width - 2 * m - cw) / 2 + m * 0.6 * math.sin(2 * math.pi * t / 31)
+    oy = m + (sc.bg_dark.height - 2 * m - ch) / 2 + m * 0.6 * math.sin(2 * math.pi * t / 37 + 0.8)
+    box = (int(ox), int(oy), int(ox) + cw, int(oy) + ch)
+    mix = min(1.0, 0.1 + 0.3 * e + 0.3 * b)
+    frame = Image.blend(sc.bg_dark.crop(box), sc.bg_bright.crop(box), mix)
+    if (cw, ch) != (W, H):
+        frame = frame.resize((W, H), Image.BILINEAR)
+    frame = frame.convert("RGBA")
+    # chấm sáng trôi lên chậm
+    off = int((t * sc.star_speed) % H)
+    frame.alpha_composite(sc.stars.crop((0, H - off, W, 2 * H - off)))
+    # vòng sáng + vệt sáng
+    for ev in sc.rings:
+        age = t - ev["t"]
+        if 0 <= age < ev["life"]:
+            a = math.sin(math.pi * age / ev["life"])
+            key = int(ev["r"])
+            if key not in sc.ring_cache:
+                sc.ring_cache[key] = ring_sprite(ev["r"], s)
+            spr, R = sc.ring_cache[key]
+            frame.alpha_composite(scale_alpha(spr, a), (int(ev["x"] - R), int(ev["y"] - R)))
+            if ev["streak"]:
+                ln = Image.new("RGBA", (int(260 * s), int(260 * s)), (0, 0, 0, 0))
+                L2 = ln.width / 2
+                dx, dy = math.cos(math.atan(ev["sa"])) * L2 * 0.9, math.sin(math.atan(ev["sa"])) * L2 * 0.9
+                ImageDraw.Draw(ln).line([(L2 - dx, L2 - dy), (L2 + dx, L2 + dy)], fill=(255, 255, 255, int(110 * a)),
+                                        width=max(1, int(2 * s)))
+                frame.alpha_composite(ln.filter(ImageFilter.GaussianBlur(0.8)),
+                                      (int(ev["x"] - L2 + 40 * s), int(ev["y"] - L2 - 40 * s)))
+    # sóng nhạc hai bên (đối xứng)
+    n = sc.side_n
+    nb = bars.shape[1]
+    lay = Image.new("RGBA", (W, int(sc.side_hmax * 2.2)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    cy = lay.height // 2
+    for j in range(n):
+        c = (n - 1) / 2
+        bell = math.exp(-((j - c) / (n * 0.3)) ** 2) * 0.88 + 0.12
+        band = min(nb - 1, int(abs(j - c) / (c + 1) * nb * 0.6))
+        v = float(bars[k, band])
+        h = (10 * s + sc.side_hmax * (0.18 + 0.82 * v ** 1.2)) * bell
+        for side, cx in ((0, sc.side_cx[0]), (1, sc.side_cx[1])):
+            jj = j if side == 0 else (n - 1 - j)
+            x = cx + (jj - c) * sc.side_gap
+            d.rounded_rectangle([x - sc.side_w / 2, cy - h / 2, x + sc.side_w / 2, cy + h / 2],
+                                radius=sc.side_w / 2, fill=(255, 255, 255, 235))
+    frame.alpha_composite(lay, (0, H // 2 - cy))
+    # thẻ bìa: nảy + rung theo phách, viền mảnh vỡ theo nhạc
+    zoom = 1 + 0.035 * b + 0.01 * e
+    dx = int(round(9 * s * b * math.sin(k * 2.1)))
+    dy = int(round(8 * s * b * math.cos(k * 1.6)))
+    cx, cy = sc.card_center[0] + dx, sc.card_center[1] + dy
+    shards, R = draw_shards(sc, k, bars, zoom)
+    frame.alpha_composite(shards, (cx - R, cy - R))
+    card = sc.card
+    if b > 0.03:
+        card = Image.blend(card, sc.card_white, 0.1 * b)
+    sh, P = sc.shadow, sc.shadow_pad
+    if zoom > 1.002:
+        ns = int(card.width * zoom)
+        card = card.resize((ns, ns), Image.BILINEAR)
+    frame.alpha_composite(sh, (cx - sc.card.width // 2 - P, cy - sc.card.height // 2 - P))
+    frame.alpha_composite(card, (cx - card.width // 2, cy - card.height // 2))
+    # logo
+    if sc.logo_l:
+        frame.alpha_composite(sc.logo_l, (int(40 * s), int(40 * s)))
+    if sc.logo_r:
+        frame.alpha_composite(sc.logo_r, (W - sc.logo_r.width - int(40 * s), int(35 * s)))
+    if sc.logo_text:
+        frame.alpha_composite(sc.logo_text)
+    return frame.convert("RGB")
+
+
+STYLES = {"red-lyrics": (build_red_scene, render_red_frame),
+          "center-card": (build_card_scene, render_card_frame)}
+
+
+def build_scene(cfg, W, H, fps, n_frames):
+    style = cfg.get("style", "red-lyrics")
+    if style not in STYLES:
+        raise SystemExit(f"Không có kiểu '{style}'. Chọn một trong: {', '.join(STYLES)}")
+    return STYLES[style][0](cfg, W, H, fps, n_frames)
+
+
+def render_frame(sc, k, bars, env, pulse):
+    return STYLES[sc.style][1](sc, k, bars, env, pulse)
+
+
+# =====================================================================
 # chạy song song
 # =====================================================================
 _G = {}
@@ -536,7 +837,7 @@ def audio_duration(path):
 def render(cfg_path):
     cfg = json.load(open(cfg_path, encoding="utf-8"))
     base = os.path.dirname(os.path.abspath(cfg_path))
-    for key in ("cover", "audio", "output", "lrc"):
+    for key in ("cover", "audio", "output", "lrc", "background", "logo_left", "logo_right"):
         if cfg.get(key) and not os.path.isabs(cfg[key]):
             cfg[key] = os.path.join(base, cfg[key])
     fonts = cfg.setdefault("fonts", {})

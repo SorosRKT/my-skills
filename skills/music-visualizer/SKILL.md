@@ -1,19 +1,27 @@
 ---
 name: music-visualizer
 description: >
-  Dựng video nhạc kiểu lyric/visualizer cho YouTube/TikTok từ file nhạc có sẵn: nền đỏ vân + lưới,
-  ảnh bìa rung theo phách + vệt sáng lướt, tiêu đề phát sáng, lời hiện dần từng dòng theo khối,
-  hạt bokeh bay lên, nền trôi và sáng theo nhạc, cột sóng nhạc dạng khối.
+  Dựng video nhạc kiểu lyric/visualizer cho YouTube/TikTok từ file nhạc có sẵn, có nhiều kiểu:
+  "red-lyrics" (bìa trái, nền vân đỏ, lời hiện dần từng dòng) và "center-card" (bìa giữa có dải
+  sóng ghi tên bài, viền mảnh vỡ nhảy theo nhạc, sóng nhạc đối xứng hai bên, nền ảnh mờ).
   USE WHEN người dùng muốn làm video cho bản nhạc/remix/mashup, "lo phần video", lyric video,
   video visualizer, video nhạc TikTok/YouTube. Không dùng để làm nhạc hay tải nhạc từ YouTube.
 ---
 
 # Music Visualizer
 
-Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Mẫu: `examples/preview.jpg`.
-Bản 2 dựng từng khung hình bằng Python (Pillow/numpy), mã hoá song song bằng ffmpeg.
+Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng từng khung hình bằng Python
+(Pillow/numpy), mã hoá song song bằng ffmpeg. Chọn kiểu bằng khóa `"style"` trong config.
 
-## Hiệu ứng
+| `style` | Mẫu | Config mẫu |
+|---|---|---|
+| `red-lyrics` (mặc định) | `examples/preview-red-lyrics.jpg` | `examples/config-red-lyrics.json` |
+| `center-card` | `examples/preview-center-card.jpg` | `examples/config-center-card.json` |
+
+Người dùng có thể gọi theo mô tả: "kiểu Hoa Phận Ái Lưu / nền đỏ có lời" → `red-lyrics`;
+"kiểu bìa giữa / viền mảnh vỡ / sóng hai bên" → `center-card`. Chưa rõ thì hỏi, kèm ảnh mẫu.
+
+## Kiểu `red-lyrics`
 
 - Nền vân đỏ trôi chậm, sáng lên theo âm trầm, quầng đỏ hắt từ đáy, lưới mờ cố định.
 - Hạt bokeh đỏ bay lên liên tục, dày hơn ở nửa dưới.
@@ -22,21 +30,36 @@ Bản 2 dựng từng khung hình bằng Python (Pillow/numpy), mã hoá song so
 - Lời: khối 4 dòng, mỗi dòng quét hiện từ trái sang phải, sau đó hiện `.....`, hết khối thì mờ đi.
 - Cột sóng nhạc dạng khối chia đoạn ở đáy.
 
+## Kiểu `center-card`
+
+- Nền: ảnh `background` (không có thì làm mờ ảnh bìa), làm mờ + tối viền, trôi và zoom chậm, sáng nhẹ theo nhạc.
+- Thẻ bìa giữa màn hình, đáy có dải sóng cong xanh đậm ghi tên bài (`title[0]`), ca sĩ (`subtitle`),
+  góc phải "Edit By" + `edit_by`. Thẻ nảy ~3.5% + rung + loé sáng ở mỗi phách.
+- Viền mảnh vỡ trắng kiểu giấy xé quanh thẻ: dài/ngắn theo phổ nhạc (giữa cạnh = âm trầm, góc = âm cao),
+  đổi hình mỗi 2 khung; thưa dần về phía góc.
+- Sóng nhạc đối xứng hai bên: vạch trắng bo tròn, cao ở giữa thấp dần ra ngoài.
+- Chấm sáng trắng trôi chậm; vòng sáng rỗng hiện rồi tắt quanh thẻ, đôi khi kèm vệt sáng mảnh.
+- Logo ảnh 2 góc trên (`logo_left`, `logo_right`, PNG nền trong suốt), hoặc chữ `logo` góc trái.
+- Không có lời bài.
+
+## Chung
+
 Phách được dò từ năng lượng âm trầm (35–160 Hz). Nhạc thử 140 BPM: dò đúng 28/28 phách trong 12 s.
 
 ## Cần gì từ người dùng
 
 - File nhạc (mp3/wav/m4a). Không tải nhạc từ YouTube/TikTok thay người dùng.
 - Ảnh bìa (vuông là đẹp nhất; khác tỉ lệ sẽ cắt giữa). Không có thì dùng ảnh tạm.
-- Tiêu đề 1–2 dòng, dòng phụ, chữ logo, chữ ký nhỏ trên bìa.
-- Lời: hoặc file `.lrc` (khớp thời gian hát), hoặc danh sách câu (chia khối đều theo `block_seconds`).
+- `red-lyrics`: tiêu đề 1–2 dòng, dòng phụ, chữ logo, chữ ký nhỏ trên bìa; lời bằng file `.lrc`
+  (khớp thời gian hát) hoặc danh sách câu (chia khối đều theo `block_seconds`).
+- `center-card`: ảnh nền (tùy chọn), tên bài, ca sĩ, tên người edit, logo PNG (tùy chọn).
 - Nhắc người dùng: ảnh và nhạc phải là của họ hoặc được phép dùng.
 
 ## Cách chạy
 
 Cần `ffmpeg`, Python 3 có `Pillow` và `numpy` (`pip install pillow numpy` nếu thiếu).
 
-1. Tạo thư mục dự án riêng, chép nhạc + bìa (+ .lrc) vào, viết `config.json` theo `examples/config.json`.
+1. Tạo thư mục dự án riêng, chép nhạc + bìa (+ .lrc) vào, viết `config.json` theo config mẫu của kiểu đã chọn.
 2. Xem nhanh 1 khung hình trước (vài giây): thêm `"preview_frame": 20` (giây thứ 20) rồi chạy
    ```bash
    python3 "$HOME/.claude/skills/music-visualizer/scripts/make_video.py" config.json
@@ -50,6 +73,7 @@ Cần `ffmpeg`, Python 3 có `Pillow` và `numpy` (`pip install pillow numpy` n�
 
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
+| `style` | `red-lyrics` | Kiểu video: `red-lyrics` hoặc `center-card` |
 | `audio`, `output` | bắt buộc | Đường dẫn tương đối theo vị trí file config |
 | `cover` | ảnh tạm | Ảnh bìa |
 | `title` | bắt buộc | Mảng 1–2 dòng, tự co cỡ chữ |
@@ -60,12 +84,24 @@ Cần `ffmpeg`, Python 3 có `Pillow` và `numpy` (`pip install pillow numpy` n�
 | `line_reveal` | 0.35 | Giây để quét hiện một dòng |
 | `block_seconds`, `lyrics_start`, `lyrics_loop` | 8, 0.4, true | Chỉ cho `lyrics` không có thời gian |
 | `base_color`, `stripe_color`, `seed` | `#1a0406`, `#8a1220`, 7 | Màu và hình vân nền |
-| `particles`, `particle_speed` | 110, 30 | Số hạt bokeh, tốc độ bay (px/giây) |
+| `particles`, `particle_speed` | 110/55, 30/12 | Số hạt, tốc độ bay (px/giây) — red-lyrics/center-card |
 | `sweep_every`, `sweep_duration` | 4.0, 1.1 | Chu kỳ và độ dài vệt sáng trên bìa |
-| `bars` | 72 | Số cột sóng nhạc |
+| `bars` | 72 | Số cột sóng nhạc (`red-lyrics`) |
+| `background`, `background_blur`, `background_dim`, `background_zoom` | bìa, 14/28, 0.78, 0.03 | Nền (`center-card`) |
+| `edit_label`, `edit_by` | "Edit By", – | Chữ góc phải dải sóng (`center-card`) |
+| `panel_top`, `panel_bottom` | `#17394a`, `#0b1d28` | Màu dải sóng (`center-card`) |
+| `card_size`, `shards_per_side`, `side_lines` | 695, 26, 30 | Cỡ thẻ, số mảnh vỡ mỗi cạnh, số vạch sóng mỗi bên |
+| `logo_left`, `logo_right`, `logo_height` | –, –, 110 | Logo ảnh (`center-card`) |
 | `start`, `duration` | 0, cả bài | Dựng một đoạn (giây) |
 | `preview_frame` | – | Chỉ xuất 1 ảnh PNG tại giây này |
 | `size`, `fps`, `crf`, `preset`, `workers` | 1920×1080, 30, 20, veryfast, số nhân | Thông số xuất |
+
+## Thêm kiểu mới
+
+Mỗi kiểu là một cặp hàm `build_<kiểu>_scene` + `render_<kiểu>_frame` trong `scripts/make_video.py`,
+đăng ký trong `STYLES`. Dùng chung phân tích nhạc (`bars`, `env`, `pulse`) và phần dựng song song.
+Khi người dùng gửi video mẫu: cắt khung hình (`fps=10`, `tile`) để soi chuyển động, làm kiểu mới,
+thêm config mẫu + ảnh preview vào `examples/`, cập nhật bảng kiểu ở trên. Xoá video mẫu sau khi xong.
 
 ## Giới hạn hiện tại
 
