@@ -22,6 +22,7 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `red-lyrics` (mặc định) | `examples/preview-red-lyrics.jpg` | `examples/config-red-lyrics.json` |
 | `center-card` | `examples/preview-center-card.jpg` | `examples/config-center-card.json` |
 | `card-lyrics` | `examples/preview-card-lyrics.jpg` | `examples/config-card-lyrics.json` |
+| `card-lyrics` + `"theme": "night-rain"` | `examples/preview-card-lyrics-night-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 
 Người dùng có thể gọi theo mô tả: "kiểu Hoa Phận Ái Lưu / nền đỏ có lời" → `red-lyrics`;
@@ -69,6 +70,16 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
   chữ trên dải hiện lộn xộn từng ký tự → thu về vị trí → sóng nhạc và chữ bên phải hiện dần.
 - Outro (4 s cuối): chữ mờ đi → bìa về giữa, nghiêng, thu nhỏ → tan thành ô pixel.
 - Không có lời thì bên phải chỉ có tiêu đề + ca sĩ. Ép một bố cục: `layout: "lyrics"` hoặc `"center"`.
+- **Giao diện (`theme`)**: giữ nguyên khung card-lyrics, đổi nền + sóng + hiệu ứng.
+  - `"gold"` (mặc định): đá vân + hạt vàng + chòm sao, sóng thanh kẻ sọc, chuyển xoáy/phồng, intro ô pixel.
+  - `"night-rain"`: đêm mưa xanh tím (đèn phố nhoè, quầng trăng, sương trôi, mưa 2 lớp rơi nhanh hơn ở
+    đoạn căng, giọt nước đọng trên kính phủ trước cùng); sóng **chấm LED** hai bên thẻ có chấm đỉnh rơi chậm;
+    chuyển bố cục bằng **nhiễu glitch** (dải ngang xô lệch, tách màu, vạch quét); intro **tia sáng quét** từ
+    trên xuống làm thẻ hiện ra, chữ trên dải gõ dần; outro tia quét ngược lên. Hợp bài buồn, đêm, mưa, mùa đông.
+  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/đường dẫn ảnh), `atmosphere` (`gold`/`rain`),
+    `eq_style` (`hatch`/`led`), `transition` (`warp`/`glitch`), `intro_reveal` (`pixel`/`scan`), `accent`, `glow`.
+  - Bài mới dùng card-lyrics thì đổi theme so với bài trước (người dùng không muốn lặp nền/sóng/hiệu ứng).
+    Muốn thêm giao diện thì thêm một mục vào `CL_THEMES` trong `make_video.py`.
 
 ## Kiểu `wide-karaoke`
 
@@ -140,6 +151,8 @@ python3 "$HOME/.claude/skills/music-visualizer/scripts/align_lyrics.py" song.mp3
 - Bài 8 phút trên 4 nhân: tách giọng ~3 phút, nghe ~8 phút. Sửa `loi.txt` rồi khớp lại nhanh bằng `--from-json nghe.json`.
 - Đọc bảng in ra: câu nào khớp điểm thấp, câu "chèn câu sót", đoạn máy nghe ra lời lạ (thường là đoạn mashup
   bài khác không có trong lời) → báo người dùng. Mốc có thể lệch ~0.5 s; nhờ người dùng xem lại.
+- Bài mashup/remix thường có đoạn rap hoặc câu không nằm trong lời người dùng đưa (máy nghe ra lời lạ, liền mạch).
+  Không tự bịa lời: để đoạn đó không có lời (bìa ra giữa) và hỏi người dùng có muốn gửi lời đoạn đó không.
 - **Khi bảng khớp lộn xộn** (nhiều "chèn câu sót", câu nhảy khổ): thường do lời người dùng đưa có nhiều lần điệp
   khúc hơn bản mix (bản remix cắt bớt), hoặc máy nghe sót đoạn. Đừng tin LRC tự khớp; làm tay:
   1. in đoạn nghe kèm mốc từng từ trong `nghe.json` (mỗi đoạn: `[start, end, text, words]`, word = `[start, end, chữ]`);
