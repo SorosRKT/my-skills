@@ -131,6 +131,8 @@ def cover_image(path, size, radius):
         w, h = im.size
         s = min(w, h)
         im = im.crop(((w - s) // 2, (h - s) // 2, (w + s) // 2, (h + s) // 2)).resize((size, size), Image.LANCZOS)
+        if s < size * 0.9:  # ảnh gốc nhỏ hơn khung: làm nét nhẹ bù lại
+            im = im.filter(ImageFilter.UnsharpMask(radius=1.2, percent=60, threshold=2))
     else:  # ảnh tạm khi chưa có bìa
         yy, xx = np.mgrid[0:size, 0:size] / size
         arr = np.stack([120 + 100 * (1 - yy), 30 + 40 * xx, 50 + 60 * yy], -1)
@@ -457,7 +459,7 @@ def render_red_frame(sc, k, bars, env, pulse):
     cx, cy = sc.card_pos
     if zoom > 1.002:
         ns = int(card.width * zoom)
-        card = card.resize((ns, ns), Image.BILINEAR)
+        card = card.resize((ns, ns), Image.BICUBIC)
         cx -= (ns - sc.card.width) // 2
         cy -= (ns - sc.card.height) // 2
     P = sc.shadow_pad
@@ -770,7 +772,7 @@ def render_card_frame(sc, k, bars, env, pulse):
     sh, P = sc.shadow, sc.shadow_pad
     if zoom > 1.002:
         ns = int(card.width * zoom)
-        card = card.resize((ns, ns), Image.BILINEAR)
+        card = card.resize((ns, ns), Image.BICUBIC)
     frame.alpha_composite(sh, (cx - sc.card.width // 2 - P, cy - sc.card.height // 2 - P))
     frame.alpha_composite(card, (cx - card.width // 2, cy - card.height // 2))
     # logo
@@ -816,7 +818,7 @@ def _worker(args):
     sc, bars, env, pulse, enc = _G["sc"], _G["bars"], _G["env"], _G["pulse"], _G["enc"]
     cmd = ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{sc.W}x{sc.H}",
            "-r", str(sc.fps), "-i", "-", "-c:v", "libx264", "-preset", enc["preset"], "-crf", str(enc["crf"]),
-           "-pix_fmt", "yuv420p", "-threads", "1", out_path]
+           "-pix_fmt", "yuv420p", "-threads", "1", "-x264-params", "aq-mode=3", out_path]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     for k in range(k0, k1):
         p.stdin.write(render_frame(sc, k, bars, env, pulse).tobytes())
@@ -853,7 +855,7 @@ def render(cfg_path):
     print(f"phân tích nhạc ({dur:.1f}s, {n_frames} khung)...", flush=True)
     sc = build_scene(cfg, W, H, fps, n_frames)
     bars, env, pulse = analyze_audio(cfg["audio"], fps, n_frames, sc.n_bars)
-    enc = {"preset": cfg.get("preset", "veryfast"), "crf": cfg.get("crf", 20)}
+    enc = {"preset": cfg.get("preset", "fast"), "crf": cfg.get("crf", 16)}
     _G.update(sc=sc, bars=bars, env=env, pulse=pulse, enc=enc)
     if cfg.get("preview_frame") is not None:  # chỉ xuất 1 khung hình để xem nhanh
         k = int(float(cfg["preview_frame"]) * fps)

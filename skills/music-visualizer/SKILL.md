@@ -67,7 +67,20 @@ Cần `ffmpeg`, Python 3 có `Pillow` và `numpy` (`pip install pillow numpy` n�
    Đọc ảnh `out_t20.png` để kiểm tra chữ không tràn, đủ dấu, không đè nhau.
 3. Bỏ `preview_frame`, thêm `"duration": 15` để dựng thử 15 s; cắt vài khung hình bằng
    `ffmpeg -ss 2 -t 1.5 -i out.mp4 -vf "fps=10,scale=480:-2,tile=5x3" -frames:v 1 sheet.jpg` để soi chuyển động.
-4. Bỏ `duration` để dựng cả bài. Tốc độ trên máy cloud 4 nhân: ~45 khung/giây, bài 4–5 phút mất ~3–4 phút.
+4. Bỏ `duration` để dựng cả bài. Tốc độ trên máy cloud 4 nhân: ~22 khung/giây với chất lượng mặc định (1 phút video ≈ 80 s).
+
+## Ảnh nhỏ / mờ: phóng to bằng AI (tuỳ chọn)
+
+Ảnh bìa dưới ~700 px (hoặc ảnh nền dưới 1920 px) sẽ mờ khi phóng. Trước khi dựng, phóng bằng
+Real-ESRGAN x4plus (chạy CPU; bìa ~30 s, nền 1280×720 ~2 phút trên 4 nhân):
+```bash
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install spandrel
+curl -L -o RealESRGAN_x4plus.pth https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth
+python3 "$HOME/.claude/skills/music-visualizer/scripts/upscale.py" cover.png cover_hd.png --model RealESRGAN_x4plus.pth --max 1400
+```
+Dùng `cover_hd.png` trong config. Torch cài mất ~800 MB; hỏi người dùng trước khi cài trên máy họ.
+Ảnh AI phóng có thể làm da mịn hơn ảnh gốc — cho người dùng xem so sánh.
 
 ## Tùy chọn trong config
 
@@ -94,7 +107,7 @@ Cần `ffmpeg`, Python 3 có `Pillow` và `numpy` (`pip install pillow numpy` n�
 | `logo_left`, `logo_right`, `logo_height` | –, –, 110 | Logo ảnh (`center-card`) |
 | `start`, `duration` | 0, cả bài | Dựng một đoạn (giây) |
 | `preview_frame` | – | Chỉ xuất 1 ảnh PNG tại giây này |
-| `size`, `fps`, `crf`, `preset`, `workers` | 1920×1080, 30, 20, veryfast, số nhân | Thông số xuất |
+| `size`, `fps`, `crf`, `preset`, `workers` | 1920×1080, 30, 16, fast, số nhân | Thông số xuất (crf thấp = nét hơn, file to hơn) |
 
 ## Thêm kiểu mới
 
