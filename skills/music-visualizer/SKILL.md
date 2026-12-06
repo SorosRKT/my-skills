@@ -114,6 +114,14 @@ python3 "$HOME/.claude/skills/music-visualizer/scripts/align_lyrics.py" song.mp3
 - Bài 8 phút trên 4 nhân: tách giọng ~3 phút, nghe ~8 phút. Sửa `loi.txt` rồi khớp lại nhanh bằng `--from-json nghe.json`.
 - Đọc bảng in ra: câu nào khớp điểm thấp, câu "chèn câu sót", đoạn máy nghe ra lời lạ (thường là đoạn mashup
   bài khác không có trong lời) → báo người dùng. Mốc có thể lệch ~0.5 s; nhờ người dùng xem lại.
+- **Lời phải hiện khi ca sĩ bắt đầu hát, không được trễ** (người dùng góp ý: lời và logo hiện sau khi đã
+  hát vài chữ). Đã xử lý mặc định:
+  - `align_lyrics.py` dời mốc mỗi câu về điểm giọng bắt đầu (onset) trong file giọng tách:
+    câu khớp lấy onset gần nhất trong `[a-1.2 s, a+0.1 s]`, câu chèn lấy onset sớm nhất trong `[a-4 s, a+0.3 s]`.
+    `--save-json` giữ thêm `<json>_vocals.wav`; khớp lại không cần tách giọng bằng `--vocals vocals.wav`.
+  - card-lyrics: lời hiện sớm `lyric_lead` giây (mặc định 0.35) trước mốc LRC; chuyển bố cục (intro → lời,
+    giữa → lời) xong trước câu đầu ~2 s; tiêu đề/logo hiện nhanh (so le 0.08 s), mỗi câu mờ-vào 0.35 s.
+  - Trước khi gửi, chụp khung ở mốc câu đầu tiên sau intro và sau mỗi đoạn drop: lời phải đã hiện đủ.
 
 ## Ảnh nhỏ / mờ: phóng to bằng AI (tuỳ chọn)
 

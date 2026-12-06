@@ -1130,6 +1130,7 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     sc.lyr_rows = min(cfg.get("lyric_rows", 6.2), (H * 0.95 - sc.lyr_y) / sc.lyr_step - 1)  # số hàng lời tối đa
     sc.blocks = lyric_schedule(cfg, n_frames / fps + 1) if sc.has_lyrics else []
     sc.line_cache = {}
+    sc.lyric_lead = cfg.get("lyric_lead", 0.35)
     return sc
 
 
@@ -1146,7 +1147,7 @@ def cl_schedule(sc):
         # có lời: đang hát thì bìa trái + lời, khoảng không hát từ 6 s trở lên (intro/drop/outro) thì bìa giữa
         lay[:] = 1
         for blk in sc.blocks:
-            lay[max(0, int((blk["start"] - 1.0) * fps)):min(n, int(blk["end"] * fps))] = 0
+            lay[max(0, int((blk["start"] - 2.0) * fps)):min(n, int(blk["end"] * fps))] = 0  # chuyển cảnh xong trước khi hát
         k = 0
         while k < n:
             if lay[k] == 1:
@@ -1422,17 +1423,19 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     if lay == 0 and not (intro and t_in < 4.4) and text_a > 0.01:
         # mốc bắt đầu đoạn có lời hiện tại
         seg0 = max([sw for sw in sc.cl_sw if sw <= k] + [getattr(sc, "k_first", 0)])
-        T0 = seg0 / fps + (4.4 if sc.intro_on and seg0 == getattr(sc, "k_first", 0) else 0.3)
+        T0 = seg0 / fps + (4.4 if sc.intro_on and seg0 == getattr(sc, "k_first", 0) else 0.15)
         n_el = len(sc.text_els)
         for i, (tile, x, y) in enumerate(sc.text_els):
-            ee = ease_out((t - T0 - 0.1 * i) / 0.5) * text_a
+            ee = ease_out((t - T0 - 0.08 * i) / 0.4) * text_a
             if ee > 0.01:
                 frame.alpha_composite(blur_in(tile, ee, s), (int(x), int(y + (1 - ee) * 14 * s)))
         for blk in sc.blocks:
-            if not (blk["start"] - 0.05 <= t < blk["end"]):
+            lead = sc.lyric_lead
+            if not (blk["start"] - lead - 0.05 <= t < blk["end"]):
                 continue
             fade = min(1.0, (blk["end"] - t) / 0.3)
-            lines = [(txt.upper(), max(tr, T0 + 0.1 * (n_el + j))) for j, (txt, tr) in enumerate(blk["lines"])]
+            # hiện sớm `lead` giây để ca sĩ cất giọng là chữ đã rõ
+            lines = [(txt.upper(), max(tr - lead, T0 + 0.08 * (n_el + j))) for j, (txt, tr) in enumerate(blk["lines"])]
             tiles = [cl_line_tile(sc, txt) for txt, _ in lines]
             rows = [tl[3] for tl in tiles]
             cum = [0]
@@ -1452,7 +1455,7 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
             for j, (txt, tr) in enumerate(lines):
                 if j < f_prev:
                     continue
-                ee = ease_out((t - tr) / 0.45) * fade * text_a
+                ee = ease_out((t - tr) / 0.35) * fade * text_a
                 if j < f_now:
                     ee *= 1 - u
                 tile, ox, oy, _ = tiles[j]

@@ -8,7 +8,7 @@ Cần:  pip install demucs faster-whisper  (dùng torch CPU; lần đầu tải 
 Dùng: python3 align_lyrics.py nhac.mp3 loi.txt ra.lrc [--model medium]
 loi.txt: mỗi câu một dòng, các khổ cách nhau một dòng trống. Câu quá dài nên tự tách đôi.
 """
-import argparse, json, math, os, subprocess, sys, tempfile, unicodedata
+import argparse, json, math, os, shutil, subprocess, sys, tempfile, unicodedata
 from difflib import SequenceMatcher
 
 import numpy as np
@@ -35,7 +35,37 @@ def norm(s):
     return " ".join("".join(c if c.isalnum() else " " for c in s).split())
 
 
-def align(segments, lyr, per=4):
+def vocal_onsets(vocals):
+    """Mốc giọng bắt đầu cất lên (sau ≥0.25 s im lặng), đo trên bản giọng đã tách. Trả về (mốc, thời gian, năng lượng)."""
+    a = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", vocals, "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                                     capture_output=True, check=True).stdout, np.float32)
+    hop = 160  # 10 ms
+    n = len(a) // hop
+    env = np.sqrt((a[:n * hop].reshape(n, hop) ** 2).mean(1))
+    env = env / (np.percentile(env, 97) + 1e-9)
+    voiced = env > 0.12
+    quiet = np.convolve(~voiced, np.ones(25), "full")[:n] >= 25  # 0.25 s im lặng liền trước
+    on = [i * 0.01 for i in range(1, n) if voiced[i] and quiet[i - 1]]
+    return on
+
+
+def snap_to_onsets(picked, onsets):
+    """Kéo mốc mỗi câu về lúc giọng cất lên. Câu khớp được: mốc cất giọng gần nhất trong 1.2 s trước.
+    Câu tự chèn (ước lượng): mốc cất giọng sớm nhất sau câu trước."""
+    out, prev = [], -10.0
+    for a, b, li, sc in picked:
+        if sc > 0:
+            c = [o for o in onsets if max(prev + 0.6, a - 1.2) <= o <= a + 0.1]
+            na = c[-1] if c else a
+        else:
+            c = [o for o in onsets if max(prev + 1.5, a - 4.0) <= o <= a + 0.3]
+            na = c[0] if c else a
+        out.append((na, b, li, sc))
+        prev = na
+    return out
+
+
+def align(segments, lyr, per=4, onsets=None):
     stanzas = [[l.strip() for l in b.splitlines() if l.strip()] for b in open(lyr, encoding="utf-8").read().split("\n\n")]
     stanzas = [s for s in stanzas if s]
     lines = []  # (text, stanza, idx in stanza, block id in stanza)
@@ -102,6 +132,8 @@ def align(segments, lyr, per=4):
                 if st + 1.5 < limit:
                     extra.append((st, st + 2.5, li + g, 0))
     picked = sorted(picked + extra)
+    if onsets:
+        picked = snap_to_onsets(picked, onsets)
     for e in extra:
         print("  chèn câu sót:", round(e[0], 2), lines[e[2]][0])
     res = []
@@ -129,7 +161,9 @@ def main():
     ap.add_argument("--no-separate", action="store_true", help="bỏ bước tách giọng (nhạc mộc, giọng rõ)")
     ap.add_argument("--save-json", help="lưu kết quả nghe để chạy khớp lại nhanh (--from-json)")
     ap.add_argument("--from-json", help="dùng kết quả nghe đã lưu, bỏ qua tách giọng + nghe")
+    ap.add_argument("--vocals", help="file giọng đã tách (dùng với --from-json để chỉnh mốc theo lúc cất giọng)")
     a = ap.parse_args()
+    vocals = a.vocals
     if a.from_json:
         segs = json.load(open(a.from_json, encoding="utf-8"))
     else:
@@ -144,7 +178,12 @@ def main():
         segs = transcribe(vocals, a.model)
         if a.save_json:
             json.dump(segs, open(a.save_json, "w", encoding="utf-8"), ensure_ascii=False)
-    res = align(segs, a.lyrics)
+            if not a.no_separate:  # giữ lại file giọng để chỉnh lại sau
+                keep = os.path.splitext(a.save_json)[0] + "_vocals.wav"
+                shutil.copy(vocals, keep)
+                print("giữ file giọng:", keep)
+    onsets = vocal_onsets(vocals) if vocals and (not a.no_separate or a.vocals) else None
+    res = align(segs, a.lyrics, onsets=onsets)
     open(a.out, "w", encoding="utf-8").write("\n".join(res) + "\n")
     print("xong:", a.out, f"({sum(1 for r in res if not r.endswith(']'))} câu)")
 
