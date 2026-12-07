@@ -24,6 +24,7 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `card-lyrics` | `examples/preview-card-lyrics.jpg` | `examples/config-card-lyrics.json` |
 | `card-lyrics` + `"theme": "night-rain"` | `examples/preview-card-lyrics-night-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "moon-river"` | `examples/preview-card-lyrics-moon-river.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "amber-rain"` | `examples/preview-card-lyrics-amber-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 | `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
 
@@ -31,7 +32,8 @@ Người dùng có thể gọi theo mô tả: "kiểu Hoa Phận Ái Lưu / nề
 "kiểu bìa giữa / viền mảnh vỡ / sóng hai bên" → `center-card`; "kiểu mashup nền đá / hạt vàng / intro pixel /
 bìa trái lời phải, drop thì bìa ra giữa" → `card-lyrics`; "kiểu karaoke / lá rơi / mùa thu / bìa ngang
 (thumbnail YouTube)" → `wide-karaoke`; "kiểu hồng / gương vỡ / cánh hồng / khói" → `wide-karaoke` + `rose-mirror`; "kiểu sông trăng / đêm mặt nước /
-đom đóm / sóng dải lụa / giọt nước" → `card-lyrics` + `moon-river`. Chưa rõ thì hỏi, kèm ảnh mẫu.
+đom đóm / sóng dải lụa / giọt nước" → `card-lyrics` + `moon-river`; "kiểu mưa hổ phách / phố đêm đèn vàng /
+lau kính mờ / sóng khung 4 cạnh / giật ảnh theo nhạc" → `card-lyrics` + `amber-rain`. Chưa rõ thì hỏi, kèm ảnh mẫu.
 
 **Mỗi bài một diện mạo**: người dùng không muốn bài sau lặp y hệt bài trước. Bài mới thì đổi kiểu (hoặc
 đổi nền/màu nhấn/hạt), chỉ giữ cách edit chung (intro → lời → drop → outro, lời khớp giọng). Muốn kiểu mới
@@ -86,9 +88,17 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     rơi** → thẻ hiện theo vòng sóng loang, mép gợn; outro vòng sóng thu lại; chuyển bố cục **gợn sóng nước**
     lan từ tâm. Màu nhấn xanh ngọc `#9fe8df`. Trăng góc trên trái (`moon_xy`, mặc định [0.14, 0.17]) để không
     nằm sau chữ bên phải. Hợp bài buồn, chia tay, sông nước, đám cưới người yêu cũ.
-  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/đường dẫn ảnh), `atmosphere`
-    (`gold`/`rain`/`fireflies` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`),
-    `transition` (`warp`/`glitch`/`ripple`), `intro_reveal` (`pixel`/`scan`/`drop`), `accent`, `glow`.
+  - `"amber-rain"` (biến tấu night-rain, tông ấm hợp ảnh bìa vàng/nâu): phố đêm mưa đèn natri nhoè (bokeh viền
+    sáng, vài đèn xanh/đỏ), mặt đường ướt phản chiếu vệt dọc; mưa ấm 2 lớp + sương; giọt đọng trên kính và
+    **giọt trượt** (khựng-chạy, để lại vệt nước); **đèn xe quét** chéo qua khung (lúc vào drop + 10–17 s một lần,
+    giọt trên kính lấp lánh theo); **quầng đèn hổ phách** sau thẻ đập theo bass; sóng nhạc **khung** (vạch sáng toả
+    từ cả 4 cạnh thẻ, trầm giữa cạnh, chấm đỉnh rơi chậm); **giật ảnh theo kick** (`punch`: zoom dồn ~4.5 % + hẫng
+    nhẹ xuống + tách kênh màu, tắt ở intro/outro; `"punch": false` để tắt); chuyển bố cục **lia máy** (nhoè
+    chuyển động ngang); intro **lau kính mờ**: thẻ sau lớp kính hơi nước, vệt lau ngoằn ngoèo làm lộ thẻ;
+    outro hơi nước phủ lại rồi tan. Màu nhấn `#ffb15e`. Hợp bài buồn, thất tình, đêm mưa thành phố.
+  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/đường dẫn ảnh), `atmosphere`
+    (`gold`/`rain`/`fireflies`/`rain-glass` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`),
+    `transition` (`warp`/`glitch`/`ripple`/`whip`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`), `punch`, `accent`, `glow`.
   - Bài mới dùng card-lyrics thì đổi theme so với bài trước (người dùng không muốn lặp nền/sóng/hiệu ứng).
     Muốn thêm giao diện thì thêm một mục vào `CL_THEMES` trong `make_video.py`.
   - **Thêm kiểu mới, không bỏ/thay kiểu cũ** (người dùng dặn): mỗi giao diện mới là một mục `CL_THEMES`/`WK_THEMES`
@@ -255,7 +265,7 @@ Dùng `cover_hd.png` trong config. Torch cài mất ~800 MB; hỏi người dùn
 | `logo_left`, `logo_right`, `logo_height` | –, –, 110 | Logo ảnh (`center-card`) |
 | `layout`, `intro_anim` | auto, true | Bố cục và intro (`card-lyrics`) |
 | `card_title`, `accent`, `plexus_points`, `eq_rows`, `card_size` | tên bài, `#ffcf8a`, 30, 13, 690 | Chữ trên dải bìa, màu vàng nhấn, số điểm chòm sao, số thanh sóng mỗi bên, cỡ bìa (`card-lyrics`) |
-| `start`, `duration` | 0, cả bài | Dựng một đoạn (giây) |
+| `start`, `duration` | 0, cả bài | Dựng một đoạn (giây). `start` cũng là "intro bắt đầu từ giây X": video cắt bỏ phần trước, intro chạy từ mốc đó |
 | `preview_frame` | – | Chỉ xuất 1 ảnh PNG tại giây này |
 | `fx` | xem dưới | Độ mạnh hậu kỳ, ví dụ `{"flash": 0, "grain": 0.03}`; 0 = tắt |
 | `size`, `fps`, `crf`, `preset`, `workers` | 1920×1080, 30, 16, fast, số nhân | Thông số xuất (crf thấp = nét hơn, file to hơn) |
