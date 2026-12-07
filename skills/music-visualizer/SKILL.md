@@ -84,7 +84,8 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     vòng sóng loang trên nước theo phách (đoạn lắng rất nhẹ); nền trôi rất ít, không nháy cả trời;
     sóng nhạc **dải lụa** (7 đường cong mềm uốn lượn hai bên thẻ, trầm sát thẻ, cao ra xa); intro **giọt nước
     rơi** → thẻ hiện theo vòng sóng loang, mép gợn; outro vòng sóng thu lại; chuyển bố cục **gợn sóng nước**
-    lan từ tâm. Màu nhấn xanh ngọc `#9fe8df`. Hợp bài buồn, chia tay, sông nước, đám cưới người yêu cũ.
+    lan từ tâm. Màu nhấn xanh ngọc `#9fe8df`. Trăng góc trên trái (`moon_xy`, mặc định [0.14, 0.17]) để không
+    nằm sau chữ bên phải. Hợp bài buồn, chia tay, sông nước, đám cưới người yêu cũ.
   - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/đường dẫn ảnh), `atmosphere`
     (`gold`/`rain`/`fireflies` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`),
     `transition` (`warp`/`glitch`/`ripple`), `intro_reveal` (`pixel`/`scan`/`drop`), `accent`, `glow`.

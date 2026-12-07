@@ -1258,7 +1258,7 @@ def scan_card(sc, frame, card, cx, cy, r, t):
         frame.alpha_composite(g, (int(cx - lw / 2), int(cy - h / 2 + yl - mid)))
 
 
-def moon_lake_bg(W, H, seed, hz_f=0.6, moon_xy=(0.76, 0.2)):
+def moon_lake_bg(W, H, seed, hz_f=0.6, moon_xy=(0.14, 0.17)):
     """Nền đêm sông trăng: trời chàm → xanh ngọc mờ ở chân trời, trăng + quầng, sao, hai lớp núi xa,
     mặt nước phản chiếu trời (tối hơn, gợn ngang) và cột bóng trăng. Trả về ảnh RGB."""
     rng = np.random.default_rng(seed)
@@ -1358,7 +1358,7 @@ def moon_build(sc, cfg, W, H, s, seed):
     rng = np.random.default_rng(seed + 31)
     m = sc.margin
     sc.hz = int((H + 2 * m) * 0.6) - m  # chân trời theo toạ độ màn hình khi nền ở vị trí giữa
-    sc.moon_x = (W + 2 * m) * 0.76 - m
+    sc.moon_x = (W + 2 * m) * cfg.get("moon_xy", (0.14, 0.17))[0] - m  # trăng góc trên trái: không nằm sau chữ
     n = 110
     dep = rng.beta(1.2, 1.5, n)
     sc.glints = {"d": dep, "x": rng.normal(0, 1, n), "L": rng.uniform(6, 34, n) * s * (0.5 + dep),
@@ -1563,7 +1563,7 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     if bgsrc == "night-rain":
         bg = night_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
     elif bgsrc == "moon-lake":
-        bg = moon_lake_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
+        bg = moon_lake_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7), moon_xy=tuple(cfg.get("moon_xy", (0.14, 0.17))))
         sc.drift, sc.bg_pulse = 0.22, 0.45  # phong cảnh: trôi rất nhẹ, không nháy cả bầu trời
     elif bgsrc and bgsrc != "marble" and os.path.exists(bgsrc):
         bg = fit_cover(Image.open(bgsrc).convert("RGB"), W + 2 * m, H + 2 * m)
