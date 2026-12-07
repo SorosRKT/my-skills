@@ -104,7 +104,12 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     chuyển bố cục bằng dải nắng; vệt sáng chéo lướt bìa.
   - `rose-mirror`: nền khói lụa đỏ rượu (2 lớp trôi ngược chiều), cánh hồng rơi (ít cánh trước bìa để không che
     mặt), ánh sao lấp lánh theo âm cao ở góc bìa; sóng vạch đối xứng (giữa bìa khi bố cục giữa, mép dưới khi
-    có lời); intro/outro bìa ghép từ mảnh gương; chuyển bố cục bằng vết nứt gương loé sáng + tách màu RGB.
+    có lời); intro là cảnh gương vỡ tua ngược (mảnh bay về ghép lại, vết nứt mờ rồi lành), outro gương nứt rồi
+    vỡ tung; chuyển bố cục bằng vết nứt gương loé sáng + tách màu RGB.
+  - Gương vỡ phải chân thật, không "nhựa" (người dùng chê bản lưới tam giác đều, mảnh xám phẳng): vết vỡ toả từ
+    điểm va chạm (tia + vòng, mảnh nhỏ ở tâm, to ở rìa), mỗi mảnh phản chiếu lệch (dời hình, sáng/tối khác),
+    cạnh vát sáng/tối theo hướng đèn, mảnh lật 3D có loé sáng, nhoè chuyển động, trọng lực, mảnh gần ống
+    kính to + nhoè, bụi kính lấp lánh, chớp ở điểm va chạm; vết nứt mảnh, mờ (không lưới trắng dày).
   - Ghi đè từng phần qua config: `background` (`cover-warm`/`smoke`), `falling` (`leaves`/`petals`), `rays`,
     `sparkle` (`bokeh`/`glints`), `spectrum` (`horizon`/`wave-bars`), `intro_reveal` (`slices`/`shatter`),
     `transition` (`burn`/`crack`), `shine` (`sweep`/`glint`), `accent`, `glow`, `lit`.
@@ -184,6 +189,20 @@ python3 "$HOME/.claude/skills/music-visualizer/scripts/align_lyrics.py" song.mp3
     giữa → lời) xong trước câu đầu ~2 s; tiêu đề/logo hiện nhanh (so le 0.08 s), mỗi câu mờ-vào 0.35 s.
   - wide-karaoke: câu kế hiện mờ từ 2.5 s trước, lên giữa sớm `lyric_lead` giây, tô sáng bắt đầu đúng lúc hát.
   - Trước khi gửi, chụp khung ở mốc câu đầu tiên sau intro và sau mỗi đoạn drop: lời phải đã hiện đủ.
+- **Tô chữ karaoke phải chạy kịp giọng** (người dùng góp ý: tô đều cả câu thì lệch giọng). Dùng LRC có mốc
+  từng chữ (`[mm:ss.xx]<mm:ss.xx>chữ <mm:ss.xx>chữ ... <mm:ss.xx>`; mốc không có chữ = chữ trước dừng ở đó):
+  ```bash
+  python3 scripts/word_times.py song.lrc nghe.json nghe_vocals.wav song_w.lrc [chinh_tay.json]
+  ```
+  Renderer wide-karaoke tự nhận: trong một chữ thì tô đều từ lúc bắt đầu tới lúc hết chữ, chỗ ngân/ngắt thì
+  đứng yên; tô sớm `fill_lead` (mặc định 0.06 s). Kiểm tra bảng in ra; câu Whisper nghe sai thì nghe lại
+  riêng đoạn đó (có `initial_prompt` là lời câu đó, đoạn dài 10–20 s; đoạn ngắn 2–3 s nó hay bịa
+  "hãy subscribe…") rồi ghi tay vào `chinh_tay.json`. Mốc chữ đầu đoạn của Whisper có thể sớm cả 2 s
+  (đặt vào chỗ ngân của câu trước): soi năng lượng giọng 50 ms quanh chữ đầu mỗi câu.
+- **Đoạn drop cắt giọng (vocal chop)**: bản remix hay hát dở câu rồi vào drop để tạo điểm nhấn (vd "Cành hồng
+  còn hương, người đời…" rồi ngắt). Chỉ hiện đúng phần được hát; nghe kỹ từng cụm giọng trong drop.
+  Giọng chop qua hiệu ứng thì Whisper nghe bậy: so dạng âm (MFCC + DTW, `librosa.sequence.dtw` subseq)
+  của từng cụm với chỗ câu đó được hát đầy đủ để biết cụm đó là phần nào của câu.
 
 ## Ảnh nhỏ / mờ: phóng to bằng AI (tuỳ chọn)
 

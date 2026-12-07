@@ -10,7 +10,7 @@ Cần:   ffmpeg, Pillow, numpy. Font trong thư mục fonts/ cạnh script (ho�
 """
 import json, math, multiprocessing as mp, os, re, shutil, subprocess, sys, tempfile
 import numpy as np
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -317,10 +317,55 @@ def parse_lrc(path):
     out = []
     for line in open(path, encoding="utf-8-sig"):
         tags = re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", line)
-        text = re.sub(r"\[[^\]]*\]", "", line).strip()
+        text = re.sub(r"\[[^\]]*\]", "", line)
+        text = " ".join(re.sub(r"<\d+:\d+(?:\.\d+)?>", " ", text).split())
         for m, s in tags:  # dòng có mốc nhưng trống = ngắt khối (ẩn lời tới câu sau)
             out.append((int(m) * 60 + float(s), text))
     return sorted(out)
+
+
+def parse_lrc_words(path):
+    """LRC có mốc từng chữ: [mm:ss.xx]<mm:ss.xx>chữ <mm:ss.xx>chữ ... <mm:ss.xx> (mốc cuối = hết câu).
+    Trả về {mốc câu: [(bắt đầu, kết thúc, chữ), ...]}."""
+    out = {}
+    for line in open(path, encoding="utf-8-sig"):
+        tags = re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", line)
+        body = re.sub(r"\[[^\]]*\]", "", line).strip()
+        parts = re.split(r"<(\d+):(\d+(?:\.\d+)?)>", body)
+        if not tags or len(parts) < 4:
+            continue
+        seq = []  # (mốc, chữ sau mốc)
+        for i in range(1, len(parts) - 2, 3):
+            seq.append((int(parts[i]) * 60 + float(parts[i + 1]), parts[i + 2].strip()))
+        words = []
+        for j, (wt, wd) in enumerate(seq):
+            if not wd:
+                continue
+            nxt = seq[j + 1][0] if j + 1 < len(seq) else wt + 0.6
+            words.append((wt, nxt, wd))
+        for m, s_ in tags:
+            out[round(int(m) * 60 + float(s_), 2)] = words
+    return out
+
+
+def word_fill(words, txt, t, fnt):
+    """Tỉ lệ tô (0..1) theo bề rộng chữ: trong một chữ thì chạy đều từ lúc bắt đầu tới lúc kết thúc chữ đó,
+    giữa hai chữ (ngân/nghỉ) thì đứng ở cuối chữ trước."""
+    toks = txt.split()
+    if len(toks) != len(words):
+        return None
+    total = fnt.getlength(txt) or 1.0
+    f, pre = 0.0, ""
+    for i, (ws, we, _) in enumerate(words):
+        x0 = fnt.getlength(pre + (" " if pre else "")) if pre else 0.0
+        cur = pre + (" " if pre else "") + toks[i]
+        x1 = fnt.getlength(cur)
+        if t < ws:
+            break
+        u = min(1.0, (t - ws) / max(0.08, we - ws))
+        f = (x0 + (x1 - x0) * u) / total
+        pre = cur
+    return f
 
 
 def lyric_schedule(cfg, duration):
@@ -2027,66 +2072,223 @@ def wk_star(size, color):
     return g
 
 
-def wk_shards(card, seed, nx=7, ny=4):
-    """Cắt bìa thành mảnh tam giác (lưới lệch ngẫu nhiên). Mỗi mảnh: ảnh, toạ độ góc, tâm, hướng bay, xoay, trễ."""
+def smoothstep(a, b, x):
+    x = max(0.0, min(1.0, (x - a) / (b - a)))
+    return x * x * (3 - 2 * x)
+
+
+def wk_shards(card, seed, s=1.0):
+    """Gương vỡ thật: vết nứt toả từ điểm va chạm (tia + vòng), mảnh nhỏ ở tâm, to ở rìa.
+    Mỗi mảnh phản chiếu lệch nhau (độ sáng, độ dời hình), cạnh vát sáng/tối theo hướng đèn.
+    Trả về dict: mảnh, lớp vết nứt, bụi kính, điểm va chạm."""
     rng = np.random.default_rng(seed)
     w, h = card.size
-    P = np.zeros((ny + 1, nx + 1, 2))
-    for j in range(ny + 1):
-        for i in range(nx + 1):
-            x, y = w * i / nx, h * j / ny
-            if 0 < i < nx:
-                x += rng.uniform(-0.3, 0.3) * w / nx
-            if 0 < j < ny:
-                y += rng.uniform(-0.3, 0.3) * h / ny
-            P[j, i] = (x, y)
+    ix, iy = w * rng.uniform(0.55, 0.68), h * rng.uniform(0.38, 0.52)  # điểm va chạm lệch phải (tránh mặt người)
+    R = math.hypot(max(ix, w - ix), max(iy, h - iy)) * 1.05
+    na = 15
+    base = np.sort(rng.uniform(0, 2 * math.pi, na))
+    base = np.linspace(0, 2 * math.pi, na, endpoint=False) * 0.6 + base * 0.4 + rng.uniform(0, 1)
+    radii = [0.0]
+    r = R * 0.07
+    while r < R:
+        radii.append(r)
+        r *= rng.uniform(1.55, 1.85)
+    radii.append(R * 1.02)
+    nr = len(radii)
+    V = np.zeros((nr, na, 2))
+    for k in range(nr):
+        for i in range(na):
+            th = base[i] + (rng.uniform(-0.12, 0.12) if 0 < k < nr - 1 else 0)
+            rr = radii[k] * (rng.uniform(0.85, 1.15) if 0 < k < nr - 1 else 1)
+            V[k, i] = (ix + rr * math.cos(th), iy + rr * math.sin(th))
+    polys = []
+    for k in range(nr - 1):
+        for i in range(na):
+            j = (i + 1) % na
+            if k == 0:
+                polys.append([V[0, 0], V[1, i], V[1, j]])
+                continue
+            q = [V[k, i], V[k, j], V[k + 1, j], V[k + 1, i]]
+            if k >= 2 and rng.random() < 0.55:  # mảnh ngoài to: tách chéo thành 2
+                if rng.random() < 0.5:
+                    polys += [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]
+                else:
+                    polys += [[q[0], q[1], q[3]], [q[1], q[2], q[3]]]
+            else:
+                polys.append(q)
+    L = (-0.55, -0.83)  # hướng đèn: trên trái
+    ca = card.getchannel("A")
+    crack = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(crack)
     out = []
-    for j in range(ny):
-        for i in range(nx):
-            a, b, c, d = P[j, i], P[j, i + 1], P[j + 1, i + 1], P[j + 1, i]
-            tris = [(a, b, c), (a, c, d)] if rng.random() < 0.5 else [(a, b, d), (b, c, d)]
-            for tri in tris:
-                xs, ys = [p[0] for p in tri], [p[1] for p in tri]
-                x0, y0 = int(max(0, min(xs))), int(max(0, min(ys)))
-                x1, y1 = int(min(w, math.ceil(max(xs)))), int(min(h, math.ceil(max(ys))))
-                if x1 - x0 < 2 or y1 - y0 < 2:
-                    continue
-                m = Image.new("L", (x1 - x0, y1 - y0), 0)
-                ImageDraw.Draw(m).polygon([(p[0] - x0, p[1] - y0) for p in tri], fill=255)
-                piece = card.crop((x0, y0, x1, y1))
-                piece.putalpha(ImageChops.multiply(piece.getchannel("A"), m))
-                ImageDraw.Draw(piece).line([(p[0] - x0, p[1] - y0) for p in tri] + [(tri[0][0] - x0, tri[0][1] - y0)],
-                                           fill=(255, 255, 255, 120), width=1)
-                cx, cy = sum(xs) / 3, sum(ys) / 3
-                ang = math.atan2(cy - h / 2, cx - w / 2) + rng.uniform(-0.5, 0.5)
-                out.append({"img": piece, "x0": x0, "y0": y0, "cx": cx, "cy": cy,
-                            "dx": math.cos(ang), "dy": math.sin(ang), "dist": rng.uniform(0.5, 1.1) * w,
-                            "rot": rng.uniform(-220, 220), "delay": rng.uniform(0, 0.35)})
-    return out
+    lw = max(1, int(round(1.6 * s)))
+    for poly in polys:
+        xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+        x0, y0 = int(max(0, min(xs))) - 2, int(max(0, min(ys))) - 2
+        x1, y1 = int(min(w, math.ceil(max(xs)))) + 2, int(min(h, math.ceil(max(ys)))) + 2
+        x0, y0 = max(0, x0), max(0, y0)
+        if x1 - x0 < 3 or y1 - y0 < 3:
+            continue
+        loc = [(p[0] - x0, p[1] - y0) for p in poly]
+        m2 = Image.new("L", ((x1 - x0) * 2, (y1 - y0) * 2), 0)
+        ImageDraw.Draw(m2).polygon([(a * 2, b * 2) for a, b in loc], fill=255)
+        m = m2.resize((x1 - x0, y1 - y0), Image.LANCZOS)
+        m = ImageChops.multiply(m, ca.crop((x0, y0, x1, y1)))
+        if m.getbbox() is None:
+            continue
+        # phản chiếu lệch: dời hình 1–4 px, sáng/tối khác nhau, ánh lạnh của kính
+        ox, oy = rng.uniform(-4, 4) * s, rng.uniform(-4, 4) * s
+        sx0, sy0 = int(round(x0 + ox)), int(round(y0 + oy))
+        src = card.crop((sx0, sy0, sx0 + (x1 - x0), sy0 + (y1 - y0))).convert("RGB")
+        f = rng.uniform(0.82, 1.18)
+        arr = np.asarray(src, np.float32) * f
+        arr = arr * np.array([0.97, 1.0, 1.03]) + rng.uniform(0, 10)
+        piece = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+        piece.putalpha(m)
+        # cạnh vát: cạnh quay về đèn sáng, cạnh khuất tối, viền trong xanh nhạt của kính
+        ov = Image.new("RGBA", piece.size, (0, 0, 0, 0))
+        od = ImageDraw.Draw(ov)
+        pcx, pcy = sum(xs) / len(xs) - x0, sum(ys) / len(ys) - y0
+        for a_, b_ in zip(loc, loc[1:] + loc[:1]):
+            ex, ey = b_[0] - a_[0], b_[1] - a_[1]
+            ln = math.hypot(ex, ey) + 1e-6
+            nx_, ny_ = ey / ln, -ex / ln
+            mx, my = (a_[0] + b_[0]) / 2, (a_[1] + b_[1]) / 2
+            if (mx - pcx) * nx_ + (my - pcy) * ny_ < 0:
+                nx_, ny_ = -nx_, -ny_
+            d = nx_ * L[0] + ny_ * L[1]
+            if d > 0:
+                od.line([a_, b_], fill=(255, 255, 255, int(110 + 140 * d)), width=lw + 1)
+            else:
+                od.line([a_, b_], fill=(0, 0, 0, int(60 - 90 * d)), width=lw)
+            ia = (a_[0] + (pcx - a_[0]) * 0.04, a_[1] + (pcy - a_[1]) * 0.04)
+            ib = (b_[0] + (pcx - b_[0]) * 0.04, b_[1] + (pcy - b_[1]) * 0.04)
+            od.line([ia, ib], fill=(200, 255, 240, 55), width=1)
+        ov.putalpha(ImageChops.multiply(ov.getchannel("A"), m.point(lambda v: 255 if v > 8 else 0)))
+        piece.alpha_composite(ov)
+        cd.line([(p[0], p[1]) for p in poly] + [(poly[0][0], poly[0][1])], fill=(255, 255, 255, 120),
+                width=max(1, int(round(1.1 * s))))
+        cx_, cy_ = sum(xs) / len(xs), sum(ys) / len(ys)
+        dist = math.hypot(cx_ - ix, cy_ - iy) / R
+        ang = math.atan2(cy_ - iy, cx_ - ix) + rng.uniform(-0.35, 0.35)
+        spd = (1.25 - 0.8 * dist) * w * rng.uniform(0.45, 0.85)
+        out.append({"img": piece, "cx": (x0 + x1) / 2, "cy": (y0 + y1) / 2,
+                    "vx": math.cos(ang) * spd, "vy": math.sin(ang) * spd - rng.uniform(0.05, 0.25) * w,
+                    "vz": rng.uniform(-0.35, 1.1), "rot": rng.uniform(-260, 260) * (1.3 - dist),
+                    "flip": rng.uniform(2, 9) * rng.choice([-1, 1]), "ph": rng.uniform(0, 6.28),
+                    "delay": 0.22 * dist + rng.uniform(0, 0.05), "dist": dist})
+    crack = crack.filter(ImageFilter.GaussianBlur(0.5 * s))
+    glow = scale_alpha(crack.filter(ImageFilter.GaussianBlur(3 * s)), 0.6)
+    crack.alpha_composite(glow)
+    crack.putalpha(ImageChops.multiply(crack.getchannel("A"), ca))
+    dust = [{"a": rng.uniform(0, 2 * math.pi), "v": rng.uniform(0.15, 1.0) * w, "r": rng.uniform(0.8, 2.6) * s,
+             "tw": rng.uniform(0, 6.28), "up": rng.uniform(0, 0.3) * w} for _ in range(140)]
+    return {"pieces": out, "crack": crack, "dust": dust, "impact": (ix, iy)}
 
 
 def wk_shatter(sc, frame, cx, cy, q, scale=1.0):
-    """Vẽ bìa từ các mảnh: q = 1 lành hẳn, q = 0 mảnh văng xa hết."""
+    """Gương vỡ: q = 1 bìa lành, q = 0 mảnh đã văng hết. Đi từ 1 → 0 là vỡ (outro);
+    0 → 1 là cảnh vỡ tua ngược ghép lại (intro). Pha đầu (gần 1): bìa nguyên nhưng hiện vết nứt."""
+    S = sc.shards
     w, h = sc.card_big.size
     W, H = sc.W, sc.H
-    for sd in sc.shards:
-        u = ease_out((q - sd["delay"]) / (1 - 0.35))
-        sp = 1 - u  # độ văng
-        if u <= 0.001:
+    p = 1 - max(0.0, min(1.0, q))
+    ox0, oy0 = cx - w * scale / 2, cy - h * scale / 2
+    ixs, iys = ox0 + S["impact"][0] * scale, oy0 + S["impact"][1] * scale
+    CR = 0.16  # phần đầu: chỉ nứt
+    if p < CR:
+        a = p / CR
+        card = sc.card_big if scale == 1.0 else sc.card_big.resize((int(w * scale), int(h * scale)), Image.BILINEAR)
+        frame.alpha_composite(card, (int(ox0), int(oy0)))
+        # các mảnh đã lệch nhẹ (mặt gương nứt phản chiếu không đều)
+        for sd in S["pieces"]:
+            if sd["dist"] < 0.9:
+                img = sd["img"] if scale == 1.0 else sd["img"].resize(
+                    (max(1, int(sd["img"].width * scale)), max(1, int(sd["img"].height * scale))), Image.BILINEAR)
+                frame.alpha_composite(scale_alpha(img, a), (int(ox0 + (sd["cx"] * scale - img.width / 2)),
+                                                            int(oy0 + (sd["cy"] * scale - img.height / 2))))
+        ck = S["crack"] if scale == 1.0 else S["crack"].resize(card.size, Image.BILINEAR)
+        frame.alpha_composite(scale_alpha(ck, min(1.0, a * 1.6)), (int(ox0), int(oy0)))
+        return
+    tau = (p - CR) / (1 - CR)  # 0..1 ≈ 1.4 s cảnh vỡ
+    T = tau * 1.4
+    g = 1.6 * w
+    order = []
+    for sd in S["pieces"]:
+        tt = max(0.0, T - sd["delay"])
+        z = 1 + sd["vz"] * tt
+        order.append((z, tt, sd))
+    order.sort(key=lambda o: o[0])
+    for z, tt, sd in order:
+        al = 1 - smoothstep(0.55, 1.15, tt)
+        if al <= 0.01 or z <= 0.05:
             continue
+        px = sd["cx"] + sd["vx"] * tt
+        py = sd["cy"] + sd["vy"] * tt + 0.5 * g * tt * tt
+        phi = sd["flip"] * tt
+        fx = math.cos(phi)
         img = sd["img"]
-        if scale != 1.0:
-            img = img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))), Image.BILINEAR)
-        rot = sd["rot"] * sp
+        sw_ = max(1, int(img.width * scale * z * max(0.12, abs(fx))))
+        sh_ = max(1, int(img.height * scale * z))
+        img = img.resize((sw_, sh_), Image.BILINEAR)
+        if fx < 0:
+            img = ImageOps.mirror(img)
+            a0 = img.getchannel("A")
+            img = Image.blend(img, Image.new("RGBA", img.size, (40, 40, 46, 255)), 0.25)
+            img.putalpha(a0)
+        glare = max(0.0, math.sin(phi + sd["ph"])) ** 10
+        if glare > 0.05:
+            wht = Image.new("RGBA", img.size, (255, 250, 245, 0))
+            wht.putalpha(img.getchannel("A").point(lambda v: int(v * 0.75 * glare)))
+            img.alpha_composite(wht)
+        rot = sd["rot"] * tt
         if abs(rot) > 0.5:
             img = img.rotate(rot, resample=Image.BILINEAR, expand=True)
-        px = cx + (sd["cx"] - w / 2) * scale + sd["dx"] * sd["dist"] * sp * scale
-        py = cy + (sd["cy"] - h / 2) * scale + sd["dy"] * sd["dist"] * sp * scale
-        img = scale_alpha(img, min(1.0, u * 1.4))
-        x, y = int(px - img.width / 2), int(py - img.height / 2)
-        if x >= W or y >= H or x + img.width <= 0 or y + img.height <= 0:
-            continue
-        frame.alpha_composite(img, dest=(max(0, x), max(0, y)), source=(max(0, -x), max(0, -y)))
+        if z > 1.35:  # sát ống kính: nhoè
+            img = img.filter(ImageFilter.GaussianBlur((z - 1.35) * 5 * sc.s))
+        sx = ox0 + px * scale
+        sy = oy0 + py * scale
+        # phối cảnh: mảnh gần ra xa tâm điểm va chạm hơn
+        sx = ixs + (sx - ixs) * z
+        sy = iys + (sy - iys) * z
+        vx = sd["vx"] * scale * z
+        vy = (sd["vy"] + g * tt) * scale * z
+        spd = math.hypot(vx, vy)
+        if tt > 0 and spd > 250 * sc.s:  # nhoè chuyển động: vệt mờ theo hướng bay
+            for kk, ga in ((2, 0.22), (1, 0.38)):
+                dt = kk / 60.0
+                gx, gy = int(sx - vx * dt - img.width / 2), int(sy - vy * dt - img.height / 2)
+                _paste_clip(frame, scale_alpha(img, al * ga), gx, gy)
+        _paste_clip(frame, scale_alpha(img, al), int(sx - img.width / 2), int(sy - img.height / 2))
+    # bụi kính lấp lánh + chớp ở điểm va chạm
+    d = ImageDraw.Draw(frame)
+    for pt in S["dust"]:
+        tt = T
+        r_ = pt["v"] * tt * scale
+        x = ixs + math.cos(pt["a"]) * r_
+        y = iys + math.sin(pt["a"]) * r_ - pt["up"] * tt * scale + 0.5 * g * 0.6 * tt * tt * scale
+        a = (1 - smoothstep(0.3, 1.0, tt)) * (0.55 + 0.45 * math.sin(pt["tw"] + tt * 30))
+        if a > 0.04 and 0 <= x < W and 0 <= y < H:
+            rr = pt["r"]
+            d.ellipse([x - rr, y - rr, x + rr, y + rr], fill=(255, 250, 255, int(230 * a)))
+    if T < 0.22:
+        fa = 1 - T / 0.22
+        if not hasattr(sc, "impact_glow"):
+            gsz = int(260 * sc.s)
+            gi = Image.new("L", (gsz, gsz), 0)
+            ImageDraw.Draw(gi).ellipse([gsz * 0.3, gsz * 0.3, gsz * 0.7, gsz * 0.7], fill=255)
+            gi = gi.filter(ImageFilter.GaussianBlur(gsz * 0.12))
+            sc.impact_glow = Image.merge("RGBA", (Image.new("L", gi.size, 255), Image.new("L", gi.size, 245),
+                                                  Image.new("L", gi.size, 250), gi))
+        ig = sc.impact_glow
+        _paste_clip(frame, scale_alpha(ig, fa), int(ixs - ig.width / 2), int(iys - ig.height / 2))
+
+
+def _paste_clip(frame, img, x, y):
+    W, H = frame.size
+    if x >= W or y >= H or x + img.width <= 0 or y + img.height <= 0:
+        return
+    frame.alpha_composite(img, dest=(max(0, x), max(0, y)), source=(max(0, -x), max(0, -y)))
 
 
 def wk_crack_layer(W, H, seed, s, color):
@@ -2230,7 +2432,7 @@ def build_widekaraoke_scene(cfg, W, H, fps, n_frames):
             comp = wk_compose(cov, sc.cw_c, ch_c, s, F, cfg, accent)
     sc.card_big, sc.card_mask = wk_card(cov, sc.cw_c, ch_c, int(16 * s), s, img=comp)
     if th["intro_reveal"] == "shatter":
-        sc.shards = wk_shards(sc.card_big, seed + 41)
+        sc.shards = wk_shards(sc.card_big, seed + 41, s)
     if th["transition"] == "crack":
         sc.cracks = [wk_crack_layer(W, H, seed + 50 + i, s, accent) for i in range(3)]
     sc.card_small = sc.card_big.resize((sc.cw_w, sc.cw_w * 9 // 16), Image.LANCZOS)
@@ -2288,6 +2490,12 @@ def build_widekaraoke_scene(cfg, W, H, fps, n_frames):
             lines.append((txt, tr, end))
     sc.kl = lines
     sc.kl_t = np.array([tr for _, tr, _ in lines]) if lines else np.zeros(0)
+    wmap = parse_lrc_words(cfg["lrc"]) if cfg.get("lrc") else {}
+    sc.kl_w = []
+    for txt, tr, _ in lines:
+        ws = wmap.get(round(tr, 2))
+        sc.kl_w.append(ws if ws and len(ws) == len(txt.split()) else None)
+    sc.fill_lead = cfg.get("fill_lead", 0.06)  # tô sớm một chút để mắt thấy kịp giọng
     sc.lyr_font = (F["bold"], int(cfg.get("lyric_size", 66) * s))
     sc.lyr_maxw = W - int(260 * s)
     sc.lyr_y = int(cfg.get("lyric_y", 690) * s)
@@ -2471,11 +2679,15 @@ def render_widekaraoke_frame(sc, k, bars, env, pulse):
     if intro:
         mm = target * ease_io((t_in - 3.6) / 1.2)
         reveal_q = (t_in - 0.3) / 1.3
+        if sc.th["intro_reveal"] == "shatter":  # cảnh vỡ tua ngược, chậm hơn cho thấy rõ mảnh bay
+            reveal_q = (t_in - 0.15) / 2.0
         credit_a = ease_io((t_in - 1.4) / 0.6) * (1 - mm)
     if outro:
         if target > 0:
             mm = ease_io((t_out - 2.9) / 1.1)
         reveal_q, slice_dir = min(1.0, (t_out - 0.4) / 1.2), -1
+        if sc.th["intro_reveal"] == "shatter":
+            reveal_q = min(1.0, (t_out - 0.3) / 1.9)
         credit_a = ease_io((3.0 - t_out) / 0.6) if target > 0 else 1.0
         credit_a *= ease_io((t_out - 0.2) / 0.5)
 
@@ -2671,6 +2883,12 @@ def render_widekaraoke_frame(sc, k, bars, env, pulse):
                 nw = len(txt.split())
                 dur = max(0.6, min(end - tr - 0.12, 0.45 * nw + 0.4))
                 f = 1.0 if j < cur else min(1.0, max(0.0, (t - tr) / dur)) if j == cur else 0.0
+                if j == cur and sc.kl_w[j]:  # có mốc từng chữ: tô bám theo giọng
+                    if not hasattr(sc, "fill_font"):
+                        sc.fill_font = font(sc.lyr_font[0], sc.lyr_font[1], 700)
+                    wf = word_fill(sc.kl_w[j], txt.upper(), t + sc.fill_lead, sc.fill_font)
+                    if wf is not None:
+                        f = wf
                 tile = dim.copy()
                 if f > 0:
                     fx_ = int(-ox + tw * f)
