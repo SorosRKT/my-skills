@@ -23,13 +23,15 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `center-card` | `examples/preview-center-card.jpg` | `examples/config-center-card.json` |
 | `card-lyrics` | `examples/preview-card-lyrics.jpg` | `examples/config-card-lyrics.json` |
 | `card-lyrics` + `"theme": "night-rain"` | `examples/preview-card-lyrics-night-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "moon-river"` | `examples/preview-card-lyrics-moon-river.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 | `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
 
 Người dùng có thể gọi theo mô tả: "kiểu Hoa Phận Ái Lưu / nền đỏ có lời" → `red-lyrics`;
 "kiểu bìa giữa / viền mảnh vỡ / sóng hai bên" → `center-card`; "kiểu mashup nền đá / hạt vàng / intro pixel /
 bìa trái lời phải, drop thì bìa ra giữa" → `card-lyrics`; "kiểu karaoke / lá rơi / mùa thu / bìa ngang
-(thumbnail YouTube)" → `wide-karaoke`; "kiểu hồng / gương vỡ / cánh hồng / khói" → `wide-karaoke` + `rose-mirror`. Chưa rõ thì hỏi, kèm ảnh mẫu.
+(thumbnail YouTube)" → `wide-karaoke`; "kiểu hồng / gương vỡ / cánh hồng / khói" → `wide-karaoke` + `rose-mirror`; "kiểu sông trăng / đêm mặt nước /
+đom đóm / sóng dải lụa / giọt nước" → `card-lyrics` + `moon-river`. Chưa rõ thì hỏi, kèm ảnh mẫu.
 
 **Mỗi bài một diện mạo**: người dùng không muốn bài sau lặp y hệt bài trước. Bài mới thì đổi kiểu (hoặc
 đổi nền/màu nhấn/hạt), chỉ giữ cách edit chung (intro → lời → drop → outro, lời khớp giọng). Muốn kiểu mới
@@ -77,10 +79,20 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     đoạn căng, giọt nước đọng trên kính phủ trước cùng); sóng **chấm LED** hai bên thẻ có chấm đỉnh rơi chậm;
     chuyển bố cục bằng **nhiễu glitch** (dải ngang xô lệch, tách màu, vạch quét); intro **tia sáng quét** từ
     trên xuống làm thẻ hiện ra, chữ trên dải gõ dần; outro tia quét ngược lên. Hợp bài buồn, đêm, mưa, mùa đông.
-  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/đường dẫn ảnh), `atmosphere` (`gold`/`rain`),
-    `eq_style` (`hatch`/`led`), `transition` (`warp`/`glitch`), `intro_reveal` (`pixel`/`scan`), `accent`, `glow`.
+  - `"moon-river"`: đêm sông trăng (trời chàm → xanh ngọc ở chân trời, trăng + quầng, sao, hai lớp núi xa,
+    mặt nước soi bóng trời, cột bóng trăng lấp lánh từng vệt), sương là là mặt nước, đom đóm vàng chớp tắt,
+    vòng sóng loang trên nước theo phách (đoạn lắng rất nhẹ); nền trôi rất ít, không nháy cả trời;
+    sóng nhạc **dải lụa** (7 đường cong mềm uốn lượn hai bên thẻ, trầm sát thẻ, cao ra xa); intro **giọt nước
+    rơi** → thẻ hiện theo vòng sóng loang, mép gợn; outro vòng sóng thu lại; chuyển bố cục **gợn sóng nước**
+    lan từ tâm. Màu nhấn xanh ngọc `#9fe8df`. Hợp bài buồn, chia tay, sông nước, đám cưới người yêu cũ.
+  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/đường dẫn ảnh), `atmosphere`
+    (`gold`/`rain`/`fireflies` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`),
+    `transition` (`warp`/`glitch`/`ripple`), `intro_reveal` (`pixel`/`scan`/`drop`), `accent`, `glow`.
   - Bài mới dùng card-lyrics thì đổi theme so với bài trước (người dùng không muốn lặp nền/sóng/hiệu ứng).
     Muốn thêm giao diện thì thêm một mục vào `CL_THEMES` trong `make_video.py`.
+  - **Thêm kiểu mới, không bỏ/thay kiểu cũ** (người dùng dặn): mỗi giao diện mới là một mục `CL_THEMES`/`WK_THEMES`
+    mới + ảnh mẫu mới `examples/preview-<style>-<theme>.jpg` (ảnh giữ chỗ, không dùng ảnh/lời của người dùng);
+    không ghi đè ảnh mẫu cũ, để người dùng có nhiều lựa chọn.
 
 ## Kiểu `wide-karaoke`
 
