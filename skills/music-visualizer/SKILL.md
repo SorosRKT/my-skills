@@ -24,11 +24,12 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `card-lyrics` | `examples/preview-card-lyrics.jpg` | `examples/config-card-lyrics.json` |
 | `card-lyrics` + `"theme": "night-rain"` | `examples/preview-card-lyrics-night-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
+| `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
 
 Người dùng có thể gọi theo mô tả: "kiểu Hoa Phận Ái Lưu / nền đỏ có lời" → `red-lyrics`;
 "kiểu bìa giữa / viền mảnh vỡ / sóng hai bên" → `center-card`; "kiểu mashup nền đá / hạt vàng / intro pixel /
 bìa trái lời phải, drop thì bìa ra giữa" → `card-lyrics`; "kiểu karaoke / lá rơi / mùa thu / bìa ngang
-(thumbnail YouTube)" → `wide-karaoke`. Chưa rõ thì hỏi, kèm ảnh mẫu.
+(thumbnail YouTube)" → `wide-karaoke`; "kiểu hồng / gương vỡ / cánh hồng / khói" → `wide-karaoke` + `rose-mirror`. Chưa rõ thì hỏi, kèm ảnh mẫu.
 
 **Mỗi bài một diện mạo**: người dùng không muốn bài sau lặp y hệt bài trước. Bài mới thì đổi kiểu (hoặc
 đổi nền/màu nhấn/hạt), chỉ giữ cách edit chung (intro → lời → drop → outro, lời khớp giọng). Muốn kiểu mới
@@ -98,6 +99,19 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
 - Intro: bìa ghép từ các lát ngang trượt vào xen kẽ trái/phải → chữ dưới thu dần khoảng cách.
   Outro: bìa về giữa → lát ngang trượt ra.
 - Màu nhấn `accent` (mặc định `#ffb45e`, cam hổ phách).
+- **Giao diện** (`theme`, khai báo trong `WK_THEMES`; mô tả ở trên là `autumn`, mặc định):
+  - `autumn`: nền ảnh bìa nhoè tông ấm, lá thu, tia nắng, bokeh; sóng chân trời; intro lát ngang;
+    chuyển bố cục bằng dải nắng; vệt sáng chéo lướt bìa.
+  - `rose-mirror`: nền khói lụa đỏ rượu (2 lớp trôi ngược chiều), cánh hồng rơi (ít cánh trước bìa để không che
+    mặt), ánh sao lấp lánh theo âm cao ở góc bìa; sóng vạch đối xứng (giữa bìa khi bố cục giữa, mép dưới khi
+    có lời); intro/outro bìa ghép từ mảnh gương; chuyển bố cục bằng vết nứt gương loé sáng + tách màu RGB.
+  - Ghi đè từng phần qua config: `background` (`cover-warm`/`smoke`), `falling` (`leaves`/`petals`), `rays`,
+    `sparkle` (`bokeh`/`glints`), `spectrum` (`horizon`/`wave-bars`), `intro_reveal` (`slices`/`shatter`),
+    `transition` (`burn`/`crack`), `shine` (`sweep`/`glint`), `accent`, `glow`, `lit`.
+  - Bài mới dùng wide-karaoke thì đổi theme so với bài trước; muốn kiểu mới thì thêm mục vào `WK_THEMES`.
+- **Ảnh dọc/vuông** (tỉ lệ < 1.3) tự ghép thành bìa ngang 16:9: nền kéo từ màu mép ảnh, người đặt bên trái
+  (cắt phần trên `portrait_crop` 0.6 chiều cao, bớt phông hai bên `portrait_x` [0.12, 0.88], mép hoà mờ),
+  tên bài bên phải. `title` là danh sách dòng; dòng `"x"` vẽ chữ viết tay màu nhấn (bài ghép 2 bài).
 
 ## Chung (mọi kiểu)
 

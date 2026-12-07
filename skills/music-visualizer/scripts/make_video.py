@@ -1740,9 +1740,11 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
 WK_LEAF_COLORS = [(226, 142, 48), (190, 84, 34), (238, 188, 84), (152, 98, 46), (206, 112, 40), (168, 136, 62)]
 
 
-def wk_card(path, w, h, radius, s):
+def wk_card(path, w, h, radius, s, img=None):
     """Bìa ngang bo góc + viền sáng mảnh. Trả về (ảnh RGBA, mặt nạ)."""
-    if path and os.path.exists(path):
+    if img is not None:
+        im = img
+    elif path and os.path.exists(path):
         src = Image.open(path).convert("RGB")
         im = fit_cover(src, w, h)
         if src.width < w * 0.9:
@@ -1871,6 +1873,287 @@ def wk_track(text, fnt, spacing, color, glow=None, glow_r=0):
     return out
 
 
+WK_THEMES = {
+    # mùa thu: ảnh bìa nhoè tông ấm, lá rơi, tia nắng, bokeh; sóng chân trời; intro lát ngang; chuyển dải nắng
+    "autumn": {"background": "cover-warm", "falling": "leaves", "rays": True, "sparkle": "bokeh",
+               "spectrum": "horizon", "intro_reveal": "slices", "transition": "burn", "shine": "sweep",
+               "accent": "#ffb45e", "glow": "#ffbe6e", "lit": "#ffe4be"},
+    # hồng & gương vỡ: khói lụa đỏ rượu, cánh hồng rơi, ánh lấp lánh; sóng vạch đối xứng;
+    # intro bìa ghép từ mảnh gương; chuyển cảnh vết nứt gương loé sáng
+    "rose-mirror": {"background": "smoke", "falling": "petals", "rays": False, "sparkle": "glints",
+                    "spectrum": "wave-bars", "intro_reveal": "shatter", "transition": "crack", "shine": "glint",
+                    "accent": "#ff8fa8", "glow": "#ff9fb4", "lit": "#ffd9e2"},
+}
+WK_PETAL_COLORS = [(170, 22, 46), (200, 40, 72), (226, 92, 122), (238, 160, 178), (150, 14, 38), (214, 66, 96)]
+
+
+def wk_compose(path, w, h, s, F, cfg, accent):
+    """Ảnh dọc/vuông → bìa ngang 16:9: người bên trái, phông nền kéo dài sang phải, chữ tên bài ở phần trống."""
+    src = Image.open(path).convert("RGB")
+    sw_, sh_ = src.size
+    small = np.asarray(src.resize((64, max(8, int(64 * sh_ / sw_))), Image.BILINEAR), np.float32)
+    crop_f = cfg.get("portrait_crop", 0.6)
+    edge = (small[:, :4].mean(1) + small[:, -4:].mean(1)) / 2
+    rows = edge[: max(2, int(len(edge) * crop_f))]
+    grad = np.asarray(Image.fromarray(np.clip(rows[:, None, :], 0, 255).astype(np.uint8)).resize((1, h), Image.BICUBIC),
+                      np.float32)
+    bg = np.repeat(grad, w, axis=1)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    bg += (np.exp(-((xx - 0.28 * w) / (0.4 * w)) ** 2 - ((yy - 0.35 * h) / (0.7 * h)) ** 2) * 16)[..., None]
+    r = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)
+    bg *= np.clip(1 - 0.28 * np.clip(r - 0.55, 0, None), 0, 1)[..., None]
+    card = Image.fromarray(np.clip(bg, 0, 255).astype(np.uint8))
+    ch = int(sh_ * crop_f)
+    xa, xb = cfg.get("portrait_x", (0.12, 0.88))  # cắt bớt phông hai bên người cho chữ có chỗ
+    cw_ = int(sw_ * (xb - xa))
+    pw = int(cw_ * h / ch)
+    portrait = src.crop((int(sw_ * xa), 0, int(sw_ * xa) + cw_, ch)).resize((pw, h), Image.LANCZOS)
+    ramp = np.ones(pw, np.float32)
+    fe = int(pw * 0.14)
+    ramp[:fe] = np.linspace(0, 1, fe)
+    ramp[-fe:] = np.linspace(1, 0, fe)
+    vr = np.ones(h, np.float32)
+    vr[-int(h * 0.12):] = np.linspace(1, 0.85, int(h * 0.12))
+    pm = Image.fromarray((np.outer(vr, ramp) * 255).astype(np.uint8), "L")
+    px = int(w * 0.03)
+    card.paste(portrait, (px, 0), pm)
+    # chữ bên phải
+    tx0 = px + pw + int(w * 0.02)
+    aw = w - tx0 - int(w * 0.05)
+    title = cfg["title"] if isinstance(cfg.get("title"), list) else [cfg.get("title", "")]
+    lines = []
+    for tl in title:
+        if tl.strip().lower() == "x":
+            lines.append(("x", font(F["script"], int(h * 0.11), 700), accent))
+            continue
+        size = int(h * 0.095)
+        while size > 10 and font(F["bold"], size, 800).getlength(tl.upper()) > aw:
+            size -= 1
+        lines.append((tl.upper(), font(F["bold"], size, 800), (255, 255, 255)))
+    sub = cfg.get("subtitle", "").upper()
+    fsub = font(F["bold"], int(h * 0.045), 600)
+    hs = [f.getmetrics()[0] + f.getmetrics()[1] for _, f, _ in lines]
+    total = sum(hs) + (int(h * 0.09) if sub else 0)
+    y = (h - total) / 2
+    txt = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(txt)
+    for (tl, f, col), hh in zip(lines, hs):
+        x = tx0 + (aw - f.getlength(tl)) / 2
+        d.text((x, y), tl, font=f, fill=col + (255,))
+        y += hh * 0.92
+    if sub:
+        sp = 4 * s
+        ww = sum(fsub.getlength(c) for c in sub) + sp * (len(sub) - 1)
+        x = tx0 + (aw - ww) / 2
+        y += h * 0.03
+        for c in sub:
+            d.text((x, y), c, font=fsub, fill=(235, 225, 230, 255))
+            x += fsub.getlength(c) + sp
+    sh = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sh.putalpha(txt.getchannel("A").filter(ImageFilter.GaussianBlur(6 * s)).point(lambda v: int(v * 0.7)))
+    out = card.convert("RGBA")
+    out.alpha_composite(sh, (int(2 * s), int(3 * s)))
+    out.alpha_composite(txt)
+    return out.convert("RGB")
+
+
+def wk_petal(L, color, seed):
+    """Cánh hồng: hình giọt tròn, mép trên hơi lõm, sáng ở giữa, tối ở gốc."""
+    rng = np.random.default_rng(seed)
+    S = 3
+    n = L * S
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    pts = []
+    wd = rng.uniform(0.36, 0.46)
+    for i in range(72):
+        a = 2 * math.pi * i / 72
+        rr = 0.42 * (1 - 0.18 * math.cos(a) ** 8 * (1 if math.sin(a) < 0 else 0))  # lõm nhẹ phía trên
+        x = n / 2 + math.cos(a) * n * wd * (0.75 + 0.25 * math.sin(a))
+        y = n / 2 + math.sin(a) * n * rr
+        pts.append((x, y))
+    msk = Image.new("L", (n, n), 0)
+    ImageDraw.Draw(msk).polygon(pts, fill=255)
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    rad = np.sqrt(((xx - n / 2) / (n * 0.4)) ** 2 + ((yy - n * 0.45) / (n * 0.42)) ** 2)
+    c = np.array(color, np.float32)
+    arr = c * (1.18 - 0.38 * np.clip(rad, 0, 1))[..., None]
+    arr = arr * (0.75 + 0.25 * np.clip((n - yy) / n * 1.4, 0, 1))[..., None]
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    im.putalpha(msk.filter(ImageFilter.GaussianBlur(S * 0.8)))
+    return im.resize((L, int(L * 0.95)), Image.LANCZOS)
+
+
+def wk_smoke(W, H, seed, col_a, col_b):
+    """Khói lụa: nhiễu uốn miền, hai màu, RGBA để chồng lên nền tối."""
+    rng = np.random.default_rng(seed)
+    w, h = W // 4, H // 4
+
+    def noise(sc_):
+        gh, gw = h // sc_ + 3, w // sc_ + 3
+        g = Image.fromarray((rng.random((gh, gw)) * 255).astype(np.uint8))
+        return np.asarray(g.resize((gw * sc_, gh * sc_), Image.BICUBIC), np.float32)[:h, :w] / 255
+
+    def fbm():
+        return noise(80) * 0.55 + noise(40) * 0.28 + noise(20) * 0.12 + noise(10) * 0.05
+
+    wx, wy, base = fbm(), fbm(), fbm()
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    ix = np.clip(xx + (wx - 0.5) * 160, 0, w - 1).astype(int)
+    iy = np.clip(yy + (wy - 0.5) * 160, 0, h - 1).astype(int)
+    v = base[iy, ix]
+    v = (v - v.min()) / (v.max() - v.min() + 1e-6)
+    silk = np.clip(np.sin(v * 9) * 0.5 + 0.5, 0, 1) ** 3
+    a = np.clip(v ** 2 * 0.8 + silk * 0.5, 0, 1)
+    mix = np.clip(wx, 0, 1)[..., None]
+    rgb = np.array(col_a, np.float32) * (1 - mix) + np.array(col_b, np.float32) * mix
+    rgba = np.concatenate([rgb, (a * 190)[..., None]], -1)
+    im = Image.fromarray(np.clip(rgba, 0, 255).astype(np.uint8), "RGBA").resize((W, H), Image.BICUBIC)
+    return im.filter(ImageFilter.GaussianBlur(3))
+
+
+def wk_star(size, color):
+    """Ánh lấp lánh 4 cánh."""
+    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = size / 2
+    for (dx, dy, L) in ((1, 0, 0.5), (0, 1, 0.5), (0.7, 0.7, 0.22), (0.7, -0.7, 0.22)):
+        d.line([(c - dx * size * L, c - dy * size * L), (c + dx * size * L, c + dy * size * L)],
+               fill=color + (230,), width=max(1, size // 24))
+    g = im.filter(ImageFilter.GaussianBlur(size / 14))
+    g.alpha_composite(im)
+    d2 = ImageDraw.Draw(g)
+    rr = size * 0.06
+    d2.ellipse([c - rr, c - rr, c + rr, c + rr], fill=(255, 255, 255, 255))
+    return g
+
+
+def wk_shards(card, seed, nx=7, ny=4):
+    """Cắt bìa thành mảnh tam giác (lưới lệch ngẫu nhiên). Mỗi mảnh: ảnh, toạ độ góc, tâm, hướng bay, xoay, trễ."""
+    rng = np.random.default_rng(seed)
+    w, h = card.size
+    P = np.zeros((ny + 1, nx + 1, 2))
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            x, y = w * i / nx, h * j / ny
+            if 0 < i < nx:
+                x += rng.uniform(-0.3, 0.3) * w / nx
+            if 0 < j < ny:
+                y += rng.uniform(-0.3, 0.3) * h / ny
+            P[j, i] = (x, y)
+    out = []
+    for j in range(ny):
+        for i in range(nx):
+            a, b, c, d = P[j, i], P[j, i + 1], P[j + 1, i + 1], P[j + 1, i]
+            tris = [(a, b, c), (a, c, d)] if rng.random() < 0.5 else [(a, b, d), (b, c, d)]
+            for tri in tris:
+                xs, ys = [p[0] for p in tri], [p[1] for p in tri]
+                x0, y0 = int(max(0, min(xs))), int(max(0, min(ys)))
+                x1, y1 = int(min(w, math.ceil(max(xs)))), int(min(h, math.ceil(max(ys))))
+                if x1 - x0 < 2 or y1 - y0 < 2:
+                    continue
+                m = Image.new("L", (x1 - x0, y1 - y0), 0)
+                ImageDraw.Draw(m).polygon([(p[0] - x0, p[1] - y0) for p in tri], fill=255)
+                piece = card.crop((x0, y0, x1, y1))
+                piece.putalpha(ImageChops.multiply(piece.getchannel("A"), m))
+                ImageDraw.Draw(piece).line([(p[0] - x0, p[1] - y0) for p in tri] + [(tri[0][0] - x0, tri[0][1] - y0)],
+                                           fill=(255, 255, 255, 120), width=1)
+                cx, cy = sum(xs) / 3, sum(ys) / 3
+                ang = math.atan2(cy - h / 2, cx - w / 2) + rng.uniform(-0.5, 0.5)
+                out.append({"img": piece, "x0": x0, "y0": y0, "cx": cx, "cy": cy,
+                            "dx": math.cos(ang), "dy": math.sin(ang), "dist": rng.uniform(0.5, 1.1) * w,
+                            "rot": rng.uniform(-220, 220), "delay": rng.uniform(0, 0.35)})
+    return out
+
+
+def wk_shatter(sc, frame, cx, cy, q, scale=1.0):
+    """Vẽ bìa từ các mảnh: q = 1 lành hẳn, q = 0 mảnh văng xa hết."""
+    w, h = sc.card_big.size
+    W, H = sc.W, sc.H
+    for sd in sc.shards:
+        u = ease_out((q - sd["delay"]) / (1 - 0.35))
+        sp = 1 - u  # độ văng
+        if u <= 0.001:
+            continue
+        img = sd["img"]
+        if scale != 1.0:
+            img = img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))), Image.BILINEAR)
+        rot = sd["rot"] * sp
+        if abs(rot) > 0.5:
+            img = img.rotate(rot, resample=Image.BILINEAR, expand=True)
+        px = cx + (sd["cx"] - w / 2) * scale + sd["dx"] * sd["dist"] * sp * scale
+        py = cy + (sd["cy"] - h / 2) * scale + sd["dy"] * sd["dist"] * sp * scale
+        img = scale_alpha(img, min(1.0, u * 1.4))
+        x, y = int(px - img.width / 2), int(py - img.height / 2)
+        if x >= W or y >= H or x + img.width <= 0 or y + img.height <= 0:
+            continue
+        frame.alpha_composite(img, dest=(max(0, x), max(0, y)), source=(max(0, -x), max(0, -y)))
+
+
+def wk_crack_layer(W, H, seed, s, color):
+    """Vết nứt gương: tia nứt gãy khúc từ điểm va chạm + vài vòng nối, kèm quầng sáng."""
+    rng = np.random.default_rng(seed)
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    ox, oy = W * rng.uniform(0.35, 0.65), H * rng.uniform(0.35, 0.6)
+    n = 14
+    arms = []
+    for i in range(n):
+        a = 2 * math.pi * i / n + rng.uniform(-0.15, 0.15)
+        pts = [(ox, oy)]
+        x, y, L = ox, oy, 0
+        while 0 < x < W and 0 < y < H and L < W:
+            st = rng.uniform(40, 110) * s
+            a += rng.uniform(-0.25, 0.25)
+            x, y = x + math.cos(a) * st, y + math.sin(a) * st
+            L += st
+            pts.append((x, y))
+        arms.append(pts)
+        d.line(pts, fill=(255, 255, 255, 230), width=max(1, int(2 * s)))
+    for ring in (0.12, 0.25, 0.42):
+        for i in range(n):
+            A, B = arms[i], arms[(i + 1) % n]
+            ka, kb = int(len(A) * ring), int(len(B) * ring)
+            if 0 < ka < len(A) and 0 < kb < len(B) and rng.random() < 0.75:
+                d.line([A[ka], B[kb]], fill=(255, 255, 255, 170), width=max(1, int(1.4 * s)))
+    g = lay.filter(ImageFilter.GaussianBlur(5 * s))
+    gl = Image.new("RGBA", (W, H), color + (0,))
+    gl.putalpha(g.getchannel("A").point(lambda v: min(255, v * 2)))
+    gl.alpha_composite(lay)
+    return gl
+
+
+def wk_wavebars(sc, frame, bars_k, cy, amp, hide_l, hide_r, a):
+    """Sóng vạch đối xứng trên/dưới quanh một đường ngang (kiểu dạng sóng âm), trầm sát bìa, cao ra mép."""
+    W, s = sc.W, sc.s
+    nb = len(bars_k)
+    step = max(6, int(14 * s))
+    xs = np.arange(step / 2, W, step, dtype=np.float32)
+    half = max(0.0, (hide_r - hide_l) / 2) if hide_r > hide_l else 0.0
+    dd = np.clip((np.abs(xs - W / 2) - half) / max(1.0, W / 2 - half), 0, 1)
+    bk = np.asarray(bars_k, np.float32) * (1 + 1.3 * np.arange(nb) / nb)
+    v = np.clip(np.interp(dd * (nb - 1), np.arange(nb), bk), 0, 1.2)
+    v = np.convolve(np.pad(v, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+    fade = np.clip((1 - dd) * 1.6, 0.25, 1)  # nhạt dần ra mép màn hình
+    hh = 3 * s + v ** 1.3 * amp
+    top = int(cy - amp * 1.3 - 10 * s)
+    lay = Image.new("RGBA", (W, int(amp * 2.6 + 20 * s)), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay)
+    mid = cy - top
+    bw = max(2, int(4 * s))
+    acc = np.array(sc.accent, np.float32)
+    for x, h_, f_, d_ in zip(xs, hh, fade, dd):
+        if hide_l < x < hide_r:
+            continue
+        col = acc + (255 - acc) * (1 - d_) * 0.7
+        dl.rounded_rectangle([x - bw / 2, mid - h_, x + bw / 2, mid + h_], radius=bw / 2,
+                             fill=tuple(int(c) for c in col) + (int(230 * f_ * a),))
+    g = lay.resize((W // 4, max(1, lay.height // 4)), Image.BILINEAR).filter(ImageFilter.GaussianBlur(2))
+    gl = Image.new("RGBA", g.size, sc.accent + (0,))
+    gl.putalpha(g.getchannel("A").point(lambda q: min(255, q * 2)))
+    frame.alpha_composite(gl.resize(lay.size, Image.BILINEAR), (0, max(0, top)), (0, max(0, -top)))
+    frame.alpha_composite(lay, (0, max(0, top)), (0, max(0, -top)))
+
+
 def build_widekaraoke_scene(cfg, W, H, fps, n_frames):
     F = cfg["fonts"]
     s = W / 1920
@@ -1879,8 +2162,12 @@ def build_widekaraoke_scene(cfg, W, H, fps, n_frames):
     sc.W, sc.H, sc.fps, sc.s = W, H, fps, s
     sc.n_bars = 48
     seed = cfg.get("seed", 11)
-    accent = hex_rgb(cfg.get("accent", "#ffb45e"))
+    th = dict(WK_THEMES.get(cfg.get("theme", "autumn"), WK_THEMES["autumn"]))
+    th.update({k_: cfg[k_] for k_ in th if k_ in cfg})
+    sc.th = th
+    accent = hex_rgb(th["accent"])
     sc.accent = accent
+    sc.glow_col, sc.lit_col = hex_rgb(th["glow"]), hex_rgb(th["lit"])
     # nền: ảnh bìa (hoặc ảnh nền riêng) nhoè mạnh, chỉnh ấm, dư lề để trôi chậm
     m = int(80 * s)
     sc.margin = m
@@ -1889,24 +2176,41 @@ def build_widekaraoke_scene(cfg, W, H, fps, n_frames):
         bg = fit_cover(Image.open(src).convert("RGB"), W + 2 * m, H + 2 * m)
     else:
         bg = Image.new("RGB", (W + 2 * m, H + 2 * m), (60, 40, 25))
-    bg = bg.resize((bg.width // 4, bg.height // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(9 * s))
-    bg = bg.resize((W + 2 * m, H + 2 * m), Image.BICUBIC)
-    arr = np.asarray(bg, np.float32)
-    lum = arr.mean(-1, keepdims=True)
-    warm = np.array([1.12, 0.9, 0.62], np.float32)
-    arr = (lum * 0.55 + arr * 0.45) * warm * cfg.get("background_dim", 0.5)
+    if th["background"] == "smoke":  # nền tối đỏ rượu + 2 lớp khói lụa trôi ngược chiều
+        yy = np.linspace(0, 1, H + 2 * m, dtype=np.float32)[:, None, None]
+        arr = np.array([12, 6, 10], np.float32) * (1 - yy) + np.array([34, 10, 22], np.float32) * yy
+        arr = np.repeat(arr, W + 2 * m, axis=1)
+        sc.smoke = [wk_smoke(W + 2 * m, H + 2 * m, seed + 31, (120, 24, 52), (150, 92, 132)),
+                    wk_smoke(W + 2 * m, H + 2 * m, seed + 32, (90, 20, 44), (190, 120, 150))]
+    else:
+        bg = bg.resize((bg.width // 4, bg.height // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(9 * s))
+        bg = bg.resize((W + 2 * m, H + 2 * m), Image.BICUBIC)
+        arr = np.asarray(bg, np.float32)
+        lum = arr.mean(-1, keepdims=True)
+        warm = np.array([1.12, 0.9, 0.62], np.float32)
+        arr = (lum * 0.55 + arr * 0.45) * warm * cfg.get("background_dim", 0.5)
     sc.bg_dark = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
     sc.bg_bright = Image.fromarray(np.clip(arr * 1.4 + 6, 0, 255).astype(np.uint8))
-    sc.rays = [wk_rays(W, H, seed + i, (255, 214, 150)) for i in range(2)]
-    sc.bokeh = wk_bokeh(W, H, cfg.get("bokeh", 34), seed + 3, s)
+    if th["rays"]:
+        sc.rays = [wk_rays(W, H, seed + i, (255, 214, 150)) for i in range(2)]
+    if th["sparkle"] == "bokeh":
+        sc.bokeh = wk_bokeh(W, H, cfg.get("bokeh", 34), seed + 3, s)
+    else:  # ánh lấp lánh nhấp nháy rải rác
+        rg = np.random.default_rng(seed + 4)
+        sc.star = wk_star(int(46 * s), (255, 225, 235))
+        sc.glints = [(rg.uniform(0, W), rg.uniform(0, H), rg.uniform(0.3, 1.0), rg.uniform(0.15, 0.45), rg.uniform(0, 6.3))
+                     for _ in range(cfg.get("glints", 36))]
     # lá rơi: 70% sau bìa (nhỏ, nét), 30% trước bìa (to, nhoè như ở gần ống kính)
     rng = np.random.default_rng(seed + 5)
     sc.leaves = []
     for i in range(cfg.get("leaves", 26)):
-        front = i % 10 >= 7
+        front = i % 10 >= (9 if th["falling"] == "petals" else 7)  # cánh hoa trước bìa ít hơn để không che mặt
         z = rng.uniform(0.85, 1.25) if front else rng.uniform(0.35, 0.8)
         L = max(12, int(rng.uniform(48, 80) * z * s * (1.5 if front else 1)))
-        spr = wk_leaf(L, WK_LEAF_COLORS[i % len(WK_LEAF_COLORS)], seed * 100 + i)
+        if th["falling"] == "petals":
+            spr = wk_petal(int(L * 0.8), WK_PETAL_COLORS[i % len(WK_PETAL_COLORS)], seed * 100 + i)
+        else:
+            spr = wk_leaf(L, WK_LEAF_COLORS[i % len(WK_LEAF_COLORS)], seed * 100 + i)
         if front:
             spr = spr.filter(ImageFilter.GaussianBlur(3.5 * s))
         sc.leaves.append({"spr": spr, "front": front, "z": z, "x": rng.uniform(0, W), "y": rng.uniform(0, H),
@@ -1918,7 +2222,17 @@ def build_widekaraoke_scene(cfg, W, H, fps, n_frames):
     sc.cw_c = int(cfg.get("card_width", 960) * s)
     sc.cw_w = int(cfg.get("widget_width", 560) * s)
     ch_c = sc.cw_c * 9 // 16
-    sc.card_big, sc.card_mask = wk_card(cfg.get("cover"), sc.cw_c, ch_c, int(16 * s), s)
+    comp = None
+    cov = cfg.get("cover")
+    if cov and os.path.exists(cov):
+        iw, ih = Image.open(cov).size
+        if iw / ih < 1.3:  # ảnh dọc/vuông: tự dựng bìa ngang
+            comp = wk_compose(cov, sc.cw_c, ch_c, s, F, cfg, accent)
+    sc.card_big, sc.card_mask = wk_card(cov, sc.cw_c, ch_c, int(16 * s), s, img=comp)
+    if th["intro_reveal"] == "shatter":
+        sc.shards = wk_shards(sc.card_big, seed + 41)
+    if th["transition"] == "crack":
+        sc.cracks = [wk_crack_layer(W, H, seed + 50 + i, s, accent) for i in range(3)]
     sc.card_small = sc.card_big.resize((sc.cw_w, sc.cw_w * 9 // 16), Image.LANCZOS)
     P = int(70 * s)
     gl = Image.new("RGBA", (sc.cw_c + 2 * P, ch_c + 2 * P), (0, 0, 0, 0))
@@ -1944,8 +2258,8 @@ def build_widekaraoke_scene(cfg, W, H, fps, n_frames):
         size -= 2
     els = []
     y = sc.pos_w[1] - int(105 * s)
-    tile, ox, oy = text_tile(title.upper(), font(F["bold"], size, 800), (255, 255, 255), (255, 236, 210),
-                             (255, 190, 110), int(8 * s), 0.5)
+    tile, ox, oy = text_tile(title.upper(), font(F["bold"], size, 800), (255, 255, 255), sc.lit_col,
+                             sc.glow_col, int(8 * s), 0.5)
     els.append((tile, tx + ox, y + oy))
     y += int(size * 1.25)
     if cfg.get("subtitle"):
@@ -2014,7 +2328,7 @@ def wk_line_tiles(sc, text, big):
         s = sc.s
         dim, ox, oy = text_tile(text, fnt, (232, 222, 206), (214, 200, 182), (0, 0, 0), int(9 * s), 0.9)
         dim = scale_alpha(dim, 0.78)
-        lit, _, _ = text_tile(text, fnt, (255, 255, 255), (255, 228, 190), sc.accent, int(9 * s), 1.1)
+        lit, _, _ = text_tile(text, fnt, (255, 255, 255), sc.lit_col, sc.accent, int(9 * s), 1.1)
         t = (dim, lit, ox, oy, int(fnt.getlength(text)))
         if len(sc.kl_cache) > 48:
             sc.kl_cache.clear()
@@ -2172,15 +2486,32 @@ def render_widekaraoke_frame(sc, k, bars, env, pulse):
     box = (ox, oy, ox + W, oy + H)
     frame = Image.blend(sc.bg_dark.crop(box), sc.bg_bright.crop(box), min(1.0, 0.06 + 0.22 * e + 0.3 * b * inten))
     frame = frame.convert("RGBA")
-    # tia nắng: 2 lớp thay nhau, sáng theo trầm
-    ra = 0.25 + 0.2 * math.sin(2 * math.pi * t / 23)
-    rb = 0.5 - ra
     lift = 0.35 + 0.65 * min(1.0, 0.5 * e + 0.5 * b * inten)
-    frame.alpha_composite(scale_alpha(sc.rays[0], min(1.0, ra * 2 * lift)))
-    frame.alpha_composite(scale_alpha(sc.rays[1], min(1.0, rb * 2 * lift)))
-    # bokeh trôi lên chậm
-    off = int((t * 14 * s) % H)
-    frame.alpha_composite(scale_alpha(sc.bokeh.crop((0, H - off, W, 2 * H - off)), min(1.0, 0.55 + 0.45 * hi)))
+    if hasattr(sc, "smoke"):  # khói lụa: 2 lớp trôi ngược chiều, đậm lên theo nhạc
+        for i, sm in enumerate(sc.smoke):
+            sg = 1 if i == 0 else -1
+            ox2 = int(m + sg * m * 0.95 * math.sin(2 * math.pi * t / (41 + 12 * i) + i))
+            oy2 = int(m + m * 0.8 * math.cos(2 * math.pi * t / (57 - 9 * i) + 2 * i))
+            frame.alpha_composite(scale_alpha(sm.crop((ox2, oy2, ox2 + W, oy2 + H)), min(1.0, 0.55 + 0.45 * lift)))
+    if hasattr(sc, "rays"):  # tia nắng: 2 lớp thay nhau, sáng theo trầm
+        ra = 0.25 + 0.2 * math.sin(2 * math.pi * t / 23)
+        rb = 0.5 - ra
+        frame.alpha_composite(scale_alpha(sc.rays[0], min(1.0, ra * 2 * lift)))
+        frame.alpha_composite(scale_alpha(sc.rays[1], min(1.0, rb * 2 * lift)))
+    if hasattr(sc, "bokeh"):  # bokeh trôi lên chậm
+        off = int((t * 14 * s) % H)
+        frame.alpha_composite(scale_alpha(sc.bokeh.crop((0, H - off, W, 2 * H - off)), min(1.0, 0.55 + 0.45 * hi)))
+    if hasattr(sc, "glints"):  # ánh lấp lánh nhấp nháy, rộ lên theo âm cao
+        for gx, gy, gz, gf, gp in sc.glints:
+            tw = max(0.0, math.sin(2 * math.pi * gf * t + gp)) ** 6 * (0.5 + 0.5 * min(1.0, hi * 1.3))
+            if tw < 0.05:
+                continue
+            st = sc.star
+            sz = max(4, int(st.width * gz * (0.6 + 0.4 * tw)))
+            spr = scale_alpha(st.resize((sz, sz), Image.BILINEAR), tw)
+            x, y = int(gx - sz / 2), int(gy - sz / 2)
+            if 0 <= x <= W - sz and 0 <= y <= H - sz:
+                frame.alpha_composite(spr, (x, y))
 
     def draw_leaves(front):
         M = int(140 * s)
@@ -2220,7 +2551,12 @@ def render_widekaraoke_frame(sc, k, bars, env, pulse):
         if outro:
             sp_a *= ease_io((t_out - 0.3) / 0.8)
         hl, hr = (cx - cw / 2 + 6 * s, cx + cw / 2 - 6 * s) if mm < 0.5 else (0, 0)  # bìa góc thì sóng chạy hết bề ngang
-        wk_spectrum(sc, frame, bars[k], y_h, amp, hl, hr, sp_a, 1 - mm)
+        if sc.th["spectrum"] == "wave-bars":  # giữa: ngang tâm bìa; có lời: sát đáy
+            yc = cy * (1 - mm) + (H - 70 * s) * mm
+            amp2 = (120 * s * (1 - mm) + 48 * s * mm) * (0.6 + 0.4 * inten)
+            wk_wavebars(sc, frame, bars[k], yc, amp2, hl - 14 * s, hr + 14 * s, sp_a)
+        else:
+            wk_spectrum(sc, frame, bars[k], y_h, amp, hl, hr, sp_a, 1 - mm)
     if mm > 0.01:
         frame.alpha_composite(scale_alpha(sc.scrim, mm))
 
@@ -2232,7 +2568,10 @@ def render_widekaraoke_frame(sc, k, bars, env, pulse):
     else:
         src = sc.card_big if cw > sc.cw_w * 1.4 else sc.card_small
         card = src.resize((int(cw), int(chh)), Image.BILINEAR)
-    if reveal_q is not None and reveal_q < 1.0:
+    if reveal_q is not None and reveal_q < 1.0 and hasattr(sc, "shards"):
+        if reveal_q > 0:  # ghép lại từ mảnh gương (intro) / vỡ ra (outro)
+            wk_shatter(sc, frame, cx, cy, reveal_q, card.width / sc.card_big.width)
+    elif reveal_q is not None and reveal_q < 1.0:
         if reveal_q > 0:
             sl, ext = wk_slices(sc, card, reveal_q, slice_dir)
             px = int(cx - card.width / 2 - ext)
@@ -2250,6 +2589,8 @@ def render_widekaraoke_frame(sc, k, bars, env, pulse):
             rf = wk_reflection(sc, card, t, (1 - mm))
             frame.alpha_composite(rf, (int(cx - card.width / 2), int(cy + card.height / 2 + 6 * s)))
         per = (t % 9.0) / 1.3  # mỗi 9 s một vệt sáng lướt chéo qua bìa (bố cục giữa)
+        if sc.th["shine"] == "glint":
+            per = 2.0  # kiểu này dùng ánh lấp lánh ở góc bìa (vẽ sau)
         if per < 1 and mm < 0.3:
             if not hasattr(sc, "shine"):
                 sc.shine = sweep_streak(sc.card_big.height)
@@ -2265,6 +2606,17 @@ def render_widekaraoke_frame(sc, k, bars, env, pulse):
         pitch = 1.8 * math.sin(2 * math.pi * t / 13 + 0.7) * (1 - mm)
         img, (ccx, ccy) = tilt(card, yaw, pitch)
         frame.alpha_composite(img, (int(cx - ccx), int(cy - ccy)))
+        if sc.th["shine"] == "glint" and mm < 0.5:  # lấp lánh ở mép bìa, lần lượt
+            for gi, (fx2, fy2) in enumerate(((0.06, 0.08), (0.94, 0.9), (0.62, 0.03), (0.02, 0.7))):
+                ph = ((t + gi * 1.7) % 6.0) / 0.9
+                if ph < 1:
+                    tw = math.sin(math.pi * ph)
+                    sz = max(4, int(sc.star.width * 1.6 * (0.5 + 0.5 * tw)))
+                    spr = scale_alpha(sc.star.resize((sz, sz), Image.BILINEAR).rotate(ph * 60), tw)
+                    x = int(cx - card.width / 2 + fx2 * card.width - sz / 2)
+                    y = int(cy - card.height / 2 + fy2 * card.height - sz / 2)
+                    if 0 <= x <= W - sz and 0 <= y <= H - sz:
+                        frame.alpha_composite(spr, (x, y))
 
     # dòng ca sĩ · edit (bố cục giữa), thu khoảng cách chữ ở intro
     if credit_a > 0.01 and sc.credit_text:
@@ -2346,7 +2698,19 @@ def render_widekaraoke_frame(sc, k, bars, env, pulse):
     # chuyển cảnh quanh mốc đổi bố cục
     if sw > k0 and since < 0.9 and not intro:
         p = math.sin(math.pi * since / 0.9)
-        im = wk_burn(sc, im, p * 0.8, since / 0.9)
+        if hasattr(sc, "cracks"):  # vết nứt gương loé lên rồi tan, kèm tách màu nhẹ
+            cr = sc.cracks[sc.cl_sw.index(sw) % len(sc.cracks)] if sw in sc.cl_sw else sc.cracks[0]
+            fr2 = im.convert("RGBA")
+            fr2.alpha_composite(scale_alpha(cr, min(1.0, p * 0.95)))
+            im = fr2.convert("RGB")
+            dpx = int(10 * s * p)
+            if dpx:
+                r_, g_, b_ = im.split()
+                im = Image.merge("RGB", (ImageChops.offset(r_, dpx, 0), g_, ImageChops.offset(b_, -dpx, 0)))
+            if p > 0.6:
+                im = Image.blend(im, Image.new("RGB", (W, H), (255, 235, 240)), 0.1 * ((p - 0.6) / 0.4) ** 2)
+        else:
+            im = wk_burn(sc, im, p * 0.8, since / 0.9)
     return im
 
 
