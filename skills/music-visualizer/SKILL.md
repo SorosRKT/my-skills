@@ -130,21 +130,20 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     rồi bật, vùng sáng loang từ trên làm thẻ hiện ra từ bóng tối; outro đèn chập chờn rồi tắt; chuyển bố cục `flare`
     (lens flare ngang kiểu anamorphic). Màu nhấn vàng `#f2c14e`.
   - `"steel-light"`: cùng bộ sóng/intro/outro với starlight nhưng nền `noir-grunge` (tường bê tông + song sắt mờ)
-    với tia sáng thể tích xuyên khói (`noir`). Người dùng xem thử và chê nền này "không đẹp": đừng đề xuất trước.
+    với tia sáng thể tích xuyên khói (`noir`).
   - `"mono-blinds"` (ảnh bìa đen trắng, ballad buồn; tham khảo ánh sáng film noir): nền `mono-wall` (tường vữa
     xám than), atmosphere `blinds` (**nắng xuyên rèm lá sách** đổ sọc chéo lên tường, trôi chậm, mây che lúc sáng lúc
     mờ, **loé sáng ở phách mạnh** = kiểu nháy theo nhạc; bụi chỉ hiện trong vệt nắng; xước + bụi phim); sóng `ridge`
     (**núi xếp lớp** kiểu bìa Unknown Pleasures: 14 đường phổ của các khung vừa qua chồng từ xa tới gần, đường gần che
     đường xa, đỉnh nhô ở giữa); intro `blinds`: 12 **lá rèm lật mở** lần lượt lộ thẻ, outro lật đóng; chuyển cảnh
     `flicker` (chớp phim chiếu + khung giật dọc). Mọi thứ trắng/xám, không màu.
-    Người dùng chê nền `mono-wall` (rèm nắng) và sóng `ridge` (núi xếp lớp ở đáy); họ muốn sóng **gắn vào ảnh logo**.
-  - `"mono-smoke"` (người dùng chốt cho ảnh bìa đen trắng): nền `mono-smoke` (đen sâu, sáng nhẹ giữa), atmosphere
+  - `"mono-smoke"` (ảnh bìa đen trắng): nền `mono-smoke` (đen sâu, sáng nhẹ giữa), atmosphere
     `smoke` (khói trắng dạng sợi trôi ngang, **sáng bừng ở phách mạnh**; bụi + xước phim); sóng `rays` (**tia sáng mảnh
-    toả từ mép thẻ** như hào quang, dài ngắn theo phổ, đối xứng trái phải, đầu tia có chấm sáng — người dùng chốt);
-    intro `blinds`, chuyển cảnh `flicker`. Sóng gắn thẻ khác đã thử: `contour` (viền gợn ôm thẻ + 2 viền dư âm —
-    người dùng chê), `rings` (9 vòng vuông đồng tâm, nhịp trống lan từ mép thẻ ra như gợn nước). Nền `mono-moon`
+    toả từ mép thẻ** như hào quang, dài ngắn theo phổ, đối xứng trái phải, đầu tia có chấm sáng);
+    intro `blinds`, chuyển cảnh `flicker`. Sóng gắn thẻ khác: `contour` (viền gợn ôm thẻ + 2 viền dư âm),
+    `rings` (9 vòng vuông đồng tâm, nhịp trống lan từ mép thẻ ra như gợn nước). Nền `mono-moon`
     + atmosphere `moonsky` (trăng tròn, mây bạc trôi) là phương án nền khác.
-  - Khi đổi sóng: dựng 2–3 kiểu bằng ảnh thật (preview_frame ở đoạn điệp khúc), gửi người dùng chọn.
+  - Khi đổi nền/sóng: dựng 2–3 kiểu bằng ảnh thật (preview_frame ở đoạn điệp khúc), gửi người dùng chọn.
   - Nền thử khác: `silk-night` + atmosphere `silk` (dải lụa sáng uốn lượn), hoặc ảnh bìa phóng mờ + `silk`.
     Khi chưa chắc nền nào hợp: dựng 2–3 khung thử bằng ảnh thật, gửi người dùng chọn (họ chọn nhanh, hợp ý hơn).
   - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/`ink-wash`/`ember-film`/`star-night`/`silk-night`/`noir-grunge`/`mono-wall`/`mono-smoke`/`mono-moon`/đường dẫn ảnh), `atmosphere`
@@ -188,9 +187,7 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     sóng **neon soi gương** (hai sợi sóng mang đối xứng qua đường ngang, biên độ theo phổ, 2 vệt dư âm trễ);
     giữ intro mảnh gương ghép + chuyển cảnh vết nứt + lấp lánh góc bìa. Màu nhấn đỏ neon `#ff4d5e` (đổi
     `accent`/`glow`/`lit` theo ảnh bìa). Hợp ảnh bìa tông đỏ/neon, bài buồn có drop mạnh.
-    Người dùng xem bản dựng đầu và chê "không đẹp", đổi sang card-lyrics `amber-rain`/`crimson-rain`; giữ kiểu này
-    làm lựa chọn nhưng đừng đề xuất trước.
-  - Gương vỡ phải chân thật, không "nhựa" (người dùng chê bản lưới tam giác đều, mảnh xám phẳng): vết vỡ toả từ
+  - Gương vỡ phải chân thật, không "nhựa" (không lưới tam giác đều, mảnh xám phẳng): vết vỡ toả từ
     điểm va chạm (tia + vòng, mảnh nhỏ ở tâm, to ở rìa), mỗi mảnh phản chiếu lệch (dời hình, sáng/tối khác),
     cạnh vát sáng/tối theo hướng đèn, mảnh lật 3D có loé sáng, nhoè chuyển động, trọng lực, mảnh gần ống
     kính to + nhoè, bụi kính lấp lánh, chớp ở điểm va chạm; vết nứt mảnh, mờ (không lưới trắng dày).
@@ -214,6 +211,7 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
 4. Mỗi bài biến tấu khác bài trước (nền, sóng, hiệu ứng, intro/outro); thêm giao diện mới, không xoá kiểu cũ.
    Người dùng muốn sáng tạo thật sự: **tham khảo mẫu lyric video/visualizer trên mạng trước** rồi mới thiết kế.
    Gửi ảnh từng bước cho người dùng xem (giao diện thử → khung có lời → video); họ không ưng sẽ báo.
+   Thử thoải mái, chỉ ghi vào skill kiểu người dùng ưng; không ghi chú kiểu nào bị chê.
 5. Đoạn rap không có lời: để trống, thẻ thả trôi giữa khung (hoặc nháy theo nhạc bằng `flash_ranges` nếu người
    dùng muốn); chỉ đoạn có vocal mới chạy chữ.
 6. Giao file: crf 16, cắt 400 MB, kiểm md5; báo giờ theo giờ Việt Nam. Cắt đúng tên mà `ghep.bat` của người dùng
@@ -353,9 +351,9 @@ Dùng `cover_hd.png` trong config. Torch cài mất ~800 MB; hỏi người dùn
 | `size`, `fps`, `crf`, `preset`, `workers` | 1920×1080, 30, 16, fast, số nhân | Thông số xuất (crf thấp = nét hơn, file to hơn) |
 
 Khóa trong `fx` (mặc định): `bloom` 0.35 (glow), `rgb_split` 4 (px tách màu ở phách mạnh), `leaks` 0.35
-(vệt sáng ấm), `flash` 0.55 (loé trắng vào drop), `vignette` 0.35, `grain` 0 (hạt phim kiểu cũ; người dùng chê "rỗ như video thập niên 80", để tắt), `intro` 1.2 / `outro` 1.5
-(giây mờ dần; `card-lyrics` mặc định intro 0.3, flash 0.3, leaks 0.25), `calm` 0.4 (độ mạnh ở đoạn lắng so với drop). Người dùng chê "rối/lố" thì giảm `rgb_split`,
-`flash`, `leaks` trước; chê "nhạt" thì tăng `bloom`, giảm `calm`.
+(vệt sáng ấm), `flash` 0.55 (loé trắng vào drop), `vignette` 0.35, `grain` 0 (hạt phim kiểu cũ, để tắt), `intro` 1.2 / `outro` 1.5
+(giây mờ dần; `card-lyrics` mặc định intro 0.3, flash 0.3, leaks 0.25), `calm` 0.4 (độ mạnh ở đoạn lắng so với drop). Cần bớt rối thì giảm `rgb_split`,
+`flash`, `leaks` trước; cần đậm hơn thì tăng `bloom`, giảm `calm`.
 
 ## Thêm kiểu mới
 
