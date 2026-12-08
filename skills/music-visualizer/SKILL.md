@@ -28,6 +28,8 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `card-lyrics` + `"theme": "crimson-rain"` | `examples/preview-card-lyrics-crimson-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "crimson-ink"` | `examples/preview-card-lyrics-crimson-ink.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "ember-film"` | `examples/preview-card-lyrics-ember-film.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "starlight"` | `examples/preview-card-lyrics-starlight.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "steel-light"` | `examples/preview-card-lyrics-steel-light.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 | `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
 | `wide-karaoke` + `"theme": "neon-mirror"` | `examples/preview-wide-karaoke-neon-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
@@ -118,12 +120,23 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     hết bề ngang đáy khung, đối xứng, chấm đỉnh rơi chậm); intro `burn`: thẻ **cháy lộ ra** từ góc dưới trái (mép lửa
     vàng trắng, viền cháy sém); outro thẻ cháy rụi; chuyển bố cục `leak` (dải sáng phim lướt ngang). Không giật, không
     tách màu. Màu nhấn `#f2a65a`.
-  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/`ink-wash`/`ember-film`/đường dẫn ảnh), `atmosphere`
-    (`gold`/`rain`/`fireflies`/`rain-glass`/`ink`/`ember` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`/`brush`/`dots`),
-    `transition` (`warp`/`glitch`/`ripple`/`whip`/`inkbleed`/`leak`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`/`paint`/`burn`), `punch`, `accent`, `glow`.
+  - `"starlight"` (người dùng chọn cho bài ballad "Anh Nhớ Em"): nền `star-night` (trời đêm xanh tím, dải ngân hà
+    chéo, sao li ti), atmosphere `stars` (sao lấp lánh có tia chữ thập, **sao băng** 5–11 s một lần, mây đêm trôi);
+    sóng `scope` = **dao động ký**: vẽ dạng sóng THẬT của âm thanh (mono 11 kHz, cửa sổ 0.09 s, tự chỉnh biên độ theo
+    độ lớn đoạn nhạc) thành đường sáng chạy hết bề ngang đáy khung, 2 vệt dư âm như màn phosphor; nháy theo nhạc =
+    **vòng xung kích** bo góc lan ra từ viền thẻ ở phách mạnh (không chạm chữ); intro `spot`: đèn rọi chập chờn 2 lần
+    rồi bật, vùng sáng loang từ trên làm thẻ hiện ra từ bóng tối; outro đèn chập chờn rồi tắt; chuyển bố cục `flare`
+    (lens flare ngang kiểu anamorphic). Màu nhấn vàng `#f2c14e`.
+  - `"steel-light"`: cùng bộ sóng/intro/outro với starlight nhưng nền `noir-grunge` (tường bê tông + song sắt mờ)
+    với tia sáng thể tích xuyên khói (`noir`). Người dùng xem thử và chê nền này "không đẹp": đừng đề xuất trước.
+  - Nền thử khác: `silk-night` + atmosphere `silk` (dải lụa sáng uốn lượn), hoặc ảnh bìa phóng mờ + `silk`.
+    Khi chưa chắc nền nào hợp: dựng 2–3 khung thử bằng ảnh thật, gửi người dùng chọn (họ chọn nhanh, hợp ý hơn).
+  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/`ink-wash`/`ember-film`/`star-night`/`silk-night`/`noir-grunge`/đường dẫn ảnh), `atmosphere`
+    (`gold`/`rain`/`fireflies`/`rain-glass`/`ink`/`ember`/`stars`/`silk`/`noir` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`/`brush`/`dots`/`scope`),
+    `transition` (`warp`/`glitch`/`ripple`/`whip`/`inkbleed`/`leak`/`flare`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`/`paint`/`burn`/`spot`), `punch`, `accent`, `glow`.
   - `"flash_ranges": [[giây_đầu, giây_cuối], ...]`: đoạn (thường là rap để trống lời) cho thẻ ảnh nháy theo phách.
   - Chống đè chữ: `title_leading` (mặc định 1.26 × cỡ chữ tên bài), `lyric_step` (mặc định 60 px ở 1080p),
-    `lyric_bottom` (mép dưới vùng lời, mặc định 0.95 H; 0.86 với sóng `brush`/`dots`).
+    `lyric_bottom` (mép dưới vùng lời, mặc định 0.95 H; 0.86 với sóng `brush`/`dots`/`scope`).
   - Bài mới dùng card-lyrics thì đổi theme so với bài trước (người dùng không muốn lặp nền/sóng/hiệu ứng).
     Muốn thêm giao diện thì thêm một mục vào `CL_THEMES` trong `make_video.py`.
   - **Thêm kiểu mới, không bỏ/thay kiểu cũ** (người dùng dặn): mỗi giao diện mới là một mục `CL_THEMES`/`WK_THEMES`
@@ -183,6 +196,7 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
    `title_leading` ≥ 1.26, `lyric_step` ≥ 60; luôn dựng khung xem trước có dòng lời dài 2 dòng + tên bài 2 dòng
    để soi trước khi render cả bài.
 4. Mỗi bài biến tấu khác bài trước (nền, sóng, hiệu ứng, intro/outro); thêm giao diện mới, không xoá kiểu cũ.
+   Người dùng muốn sáng tạo thật sự: **tham khảo mẫu lyric video/visualizer trên mạng trước** rồi mới thiết kế.
 5. Đoạn rap không có lời: để trống, thẻ thả trôi giữa khung (hoặc nháy theo nhạc bằng `flash_ranges` nếu người
    dùng muốn); chỉ đoạn có vocal mới chạy chữ.
 6. Giao file: crf 16, cắt 400 MB, kiểm md5; báo giờ theo giờ Việt Nam. Cắt đúng tên mà `ghep.bat` của người dùng
