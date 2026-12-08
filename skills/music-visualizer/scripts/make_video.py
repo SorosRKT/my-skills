@@ -1107,6 +1107,11 @@ CL_THEMES = {
     "mono-blinds": {"background": "mono-wall", "atmosphere": "blinds", "eq_style": "ridge", "transition": "flicker",
                     "intro_reveal": "blinds", "accent": "#e6e6e6", "glow": "#ffffff", "punch": False,
                     "fx": {"rgb_split": 0, "flash": 0.2}},
+    # khói trắng (người dùng chốt cho bài "Họ Yêu Ai Mất Rồi"): nền đen sâu, khói trắng mỏng trôi, sáng bừng ở phách
+    # mạnh; sóng viền gợn ôm sát thẻ có 2 viền dư âm; intro/outro lá rèm lật; chuyển cảnh chớp phim chiếu
+    "mono-smoke": {"background": "mono-smoke", "atmosphere": "smoke", "eq_style": "rays", "transition": "flicker",
+                   "intro_reveal": "blinds", "accent": "#e6e6e6", "glow": "#ffffff", "punch": False,
+                   "fx": {"rgb_split": 0, "flash": 0.2}},
 }
 
 
@@ -2903,6 +2908,202 @@ def cl_flicker(sc, im, p, k):
     return im.point(lambda v: min(255, int(v * lv)))
 
 
+def mono_sky_bg(W, H, seed, kind="smoke"):
+    """Nền đen trắng: smoke = đen sâu, sáng nhẹ ở giữa; moon = trời đêm xám bạc, trăng tròn sáng góc trên phải."""
+    rng = np.random.default_rng(seed)
+    w, h = W // 2, H // 2
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    u, v = xx / w, yy / h
+    if kind == "moon":
+        lum = 10 + 26 * (1 - v) ** 1.5
+        mx, my, mr = 0.37, 0.13, 0.042
+        d = np.sqrt(((u - mx) * w / h) ** 2 + (v - my) ** 2)
+        lum += 200 * np.clip((mr - d) / 0.004, 0, 1)  # đĩa trăng
+        tex = np.zeros((h, w), np.float32)
+        g = rng.random((12, 12)).astype(np.float32)
+        tex = np.asarray(Image.fromarray((g * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC), np.float32) / 255
+        lum -= 40 * tex * np.clip((mr - d) / 0.004, 0, 1)  # vết trên mặt trăng
+        lum += 55 * np.exp(-(d / 0.09) ** 2) + 25 * np.exp(-(d / 0.3) ** 2)  # quầng trăng
+        st = np.zeros((h, w), np.float32)
+        n = 700
+        ys, xs = rng.integers(0, h, n), rng.integers(0, w, n)
+        st[ys, xs] = rng.uniform(0.2, 1.0, n) ** 2 * (1 - v[ys, xs])
+        lum += np.asarray(Image.fromarray((st * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.5)), np.float32) / 255 * 260
+    else:
+        lum = 6 + 22 * np.exp(-((u - 0.5) ** 2 / 0.3 + (v - 0.55) ** 2 / 0.3))
+    lum *= np.clip(1 - 0.5 * (((u - 0.5) / 0.8) ** 2 + ((v - 0.5) / 0.9) ** 2), 0.3, 1)
+    arr = np.stack([lum, lum, lum * 1.04], -1)
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).resize((W, H), Image.BICUBIC)
+
+
+def smoke_layer(W, H, seed, color, strength=1.0):
+    """Khói trắng dạng sợi (nhiễu gợn): rộng 2W, hai mép khớp để trôi ngang vô tận."""
+    rng = np.random.default_rng(seed)
+    w, h = W // 4, H // 4
+    acc = np.zeros((h, w), np.float32)
+    for sc_, k in ((110, 0.6), (50, 0.3), (22, 0.1)):
+        g = rng.random((h // sc_ + 3, w // sc_ + 3)).astype(np.float32)
+        g[:, -3:] = g[:, :3]
+        im = Image.fromarray((g * 255).astype(np.uint8)).resize(((w // sc_ + 3) * sc_, (h // sc_ + 3) * sc_), Image.BICUBIC)
+        acc += np.asarray(im, np.float32)[:h, :w] / 255 * k
+    rid = 1 - np.abs(acc - 0.5) * 2  # gợn sợi: sáng ở đường đồng mức giữa
+    a = np.clip((rid - 0.7) * 3.3, 0, 1) ** 2 * np.clip((acc - 0.35) * 3, 0, 1) * np.linspace(1, 0.35, h)[:, None]
+    a = Image.fromarray(np.clip(a * 85 * strength, 0, 255).astype(np.uint8), "L").resize((W, H), Image.BICUBIC)
+    a = a.filter(ImageFilter.GaussianBlur(6))
+    lay = Image.new("RGBA", (W, H), color + (0,))
+    lay.putalpha(a)
+    wide = Image.new("RGBA", (2 * W, H), (0, 0, 0, 0))
+    wide.paste(lay, (0, 0))
+    wide.paste(lay.transpose(Image.FLIP_LEFT_RIGHT), (W, 0))
+    return wide
+
+
+def mono_build(sc, cfg, W, H, s, seed):
+    """Khói trắng uốn trôi (smoke) / mây bạc trôi qua trăng (moon); bụi bạc; quầng trắng sau thẻ."""
+    if sc.atmos == "smoke":
+        sc.smokes = [smoke_layer(W, H, seed + 161, (235, 235, 240), 1.0), smoke_layer(W, H, seed + 162, (200, 200, 210), 0.8),
+                     fog_layer(W, H, seed + 163, (150, 150, 160))]
+    else:
+        sc.smokes = [fog_layer(W, H, seed + 164, (170, 170, 180)), fog_layer(W, H, seed + 165, (120, 120, 130)),
+                     fog_layer(W, H, seed + 166, (200, 200, 210))]
+    sc.dust_big = particles(W, H, 40, seed + 167, (255, 255, 255), sizes=(2, 3, 5), probs=(.5, .35, .15))
+    sc.dust_small = particles(W, H, 90, seed + 168, (255, 255, 255), sizes=(2,), probs=(1.0,))
+    Rh = int(sc.cs * 1.2)
+    yy2, xx2 = np.mgrid[0:2 * Rh, 0:2 * Rh].astype(np.float32)
+    d = np.sqrt((xx2 - Rh) ** 2 + (yy2 - Rh) ** 2) / Rh
+    halo = Image.new("RGBA", (2 * Rh, 2 * Rh), (255, 255, 255, 0))
+    halo.putalpha(Image.fromarray((np.clip(1 - d, 0, 1) ** 2.6 * 140).astype(np.uint8), "L"))
+    sc.halo = halo
+
+
+def mono_render_back(sc, frame, t, k, b, inten, pulse):
+    W, H, s = sc.W, sc.H, sc.s
+    flare = 0.0
+    for k0 in noir_shocks(sc, pulse):  # phách mạnh: khói/mây sáng bừng rồi dịu
+        u = (k - k0) / sc.fps
+        if 0 <= u < 0.8:
+            flare = max(flare, (1 - u / 0.8) ** 2)
+    lift = 0.55 + 0.25 * b * inten + 0.45 * flare
+    spd = (14, -9, 5) if sc.atmos == "smoke" else (8, 5, 12)
+    for i, sm in enumerate(sc.smokes):
+        fx = int((t * spd[i] * s) % W)
+        yo = int(18 * s * math.sin(2 * math.pi * t / (19 + 7 * i) + i))
+        lay = sm.crop((fx, 0, fx + W, H))
+        if yo:
+            lay = ImageChops.offset(lay, 0, yo)
+        frame.alpha_composite(scale_alpha(lay, min(1.0, lift * (1.0, 0.8, 0.6)[i])))
+    for layer, sp, al in ((sc.dust_big, 6, 0.5 + 0.3 * flare), (sc.dust_small, 10, 0.55)):
+        off = int((t * sp * s) % H)
+        frame.alpha_composite(scale_alpha(layer.crop((0, H - off, W, 2 * H - off)), min(1.0, al)))
+
+
+def _sq_dirs(N):
+    th = np.linspace(0, 2 * math.pi, N, endpoint=False).astype(np.float32)
+    c, si = np.cos(th), np.sin(th)
+    pw = 2 / 12.0
+    pos = np.abs(((th / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    return np.sign(c) * np.abs(c) ** pw, np.sign(si) * np.abs(si) ** pw, pos
+
+
+def _glow_paste(frame, lay_, x, y, gain=2.0, blur=3):
+    g = lay_.resize((max(1, lay_.width // 4), max(1, lay_.height // 4)), Image.BILINEAR).filter(ImageFilter.GaussianBlur(blur))
+    gl = Image.new("RGBA", g.size, (255, 255, 255, 0))
+    gl.putalpha(g.getchannel("A").point(lambda q: min(255, int(q * gain))))
+    frame.alpha_composite(gl.resize(lay_.size, Image.BILINEAR), (x, y))
+    frame.alpha_composite(lay_, (x, y))
+
+
+def rays_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng tia: hàng trăm tia sáng mảnh toả ra từ mép thẻ như vầng hào quang, dài ngắn theo phổ (đối xứng trái
+    phải, trầm ở đáy), gốc tia sáng rõ, ngọn mờ dần, đầu tia có chấm sáng."""
+    s = sc.s
+    nb = len(bars[k])
+    N = 240
+    ex, ey, pos = _sq_dirs(N)
+    half = sc.cs * scale / 2 + 10 * s
+    amp = (95 if lay == 1 else 70) * s * (0.55 + 0.45 * inten)
+    bk = np.asarray(bars[k], np.float32) * (1 + 0.9 * np.arange(nb) / nb)
+    v = np.clip(np.interp(pos * (nb - 1), np.arange(nb), bk), 0, 1.2)
+    v = np.convolve(np.pad(v, 2, mode="wrap"), np.ones(5) / 5, mode="valid")
+    L = 6 * s + v ** 1.2 * amp
+    R = int(half + amp * 1.3 + 30 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    for i in range(N):
+        x0, y0 = R + ex[i] * half, R + ey[i] * half
+        for a0, a1, al in ((0, 0.45, 1.0), (0.45, 1.0, 0.45)):
+            dl.line([(x0 + ex[i] * L[i] * a0, y0 + ey[i] * L[i] * a0), (x0 + ex[i] * L[i] * a1, y0 + ey[i] * L[i] * a1)],
+                    fill=(255, 255, 255, int(225 * al * eq_a)), width=max(1, int(1.3 * s)))
+        if v[i] > 0.35:
+            r = 1.6 * s
+            xt, yt = x0 + ex[i] * (L[i] + 4 * s), y0 + ey[i] * (L[i] + 4 * s)
+            dl.ellipse([xt - r, yt - r, xt + r, yt + r], fill=(255, 255, 255, int(200 * min(1, v[i]) * eq_a)))
+    _glow_paste(frame, lay_, int(cx - R), int(cy - R), 1.8)
+
+
+def rings_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng vòng lan: 9 vòng vuông bo tròn đồng tâm quanh thẻ, vòng thứ j sáng theo tiếng trầm của j*2 khung trước →
+    mỗi nhịp trống thành một gợn sáng lan từ mép thẻ ra ngoài như mặt nước; viền trong cùng gợn nhẹ theo phổ."""
+    s = sc.s
+    nb = len(bars[k])
+    N = 300
+    ex, ey, pos = _sq_dirs(N)
+    half = sc.cs * scale / 2 + 14 * s
+    gap = (13 if lay == 1 else 10) * s
+    M = 9
+    R = int(half + gap * (M + 1) + 30 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    for j in range(M - 1, -1, -1):
+        bk = np.asarray(bars[max(0, k - j * 2)], np.float32)
+        e = float(np.clip(bk[: max(2, nb // 6)].mean() * 1.3, 0, 1))
+        d0 = half + j * gap
+        if j == 0:
+            bb = bk * (1 + 0.9 * np.arange(nb) / nb)
+            v = np.clip(np.interp(pos * (nb - 1), np.arange(nb), bb), 0, 1.2)
+            v = np.convolve(np.pad(v, 6, mode="wrap"), np.ones(13) / 13, mode="valid")
+            d = d0 + v ** 1.3 * 14 * s
+        else:
+            d = np.full(N, d0 + e * 4 * s, np.float32)
+        al = (0.3 + 0.7 * e ** 1.2) * (1 - j / M) ** 1.1
+        pts = [(float(R + ex[i] * d[i]), float(R + ey[i] * d[i])) for i in range(N)]
+        pts.append(pts[0])
+        dl.line(pts, fill=(255, 255, 255, int(235 * al * eq_a)), width=max(1, int((2.2 if j == 0 else 1.4) * s)), joint="curve")
+    _glow_paste(frame, lay_, int(cx - R), int(cy - R), 2.2)
+
+
+def contour_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng viền: đường sáng liền ôm sát thẻ (dạng vuông bo tròn), gợn phồng ra ngoài theo phổ (trầm ở đáy, cao ở
+    đỉnh, đối xứng trái phải), 2 viền dư âm trễ vài khung mờ dần, quầng sáng mềm."""
+    s = sc.s
+    nb = len(bars[k])
+    N = 420
+    th = np.linspace(0, 2 * math.pi, N, endpoint=False).astype(np.float32)
+    c, si = np.cos(th), np.sin(th)
+    pw = 2 / 12.0
+    ex, ey = np.sign(c) * np.abs(c) ** pw, np.sign(si) * np.abs(si) ** pw
+    half = sc.cs * scale / 2 + 16 * s
+    amp = (70 if lay == 1 else 52) * s * (0.6 + 0.4 * inten)
+    pos = np.abs(((th / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2  # 0 ở đáy giữa → 1 ở đỉnh giữa
+    R = int(half + amp * 1.3 + 30 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    for lag, al, wd in ((6, 0.22, 1.2), (3, 0.45, 1.6), (0, 1.0, 2.4)):
+        bk = np.asarray(bars[max(0, k - lag)], np.float32) * (1 + 0.9 * np.arange(nb) / nb)
+        v = np.clip(np.interp(pos * (nb - 1), np.arange(nb), bk), 0, 1.2)
+        v = np.convolve(np.pad(v, 6, mode="wrap"), np.ones(13) / 13, mode="valid")
+        d = half + v ** 1.25 * amp + lag * 2.5 * s
+        xs, ys = R + ex * d, R + ey * d
+        pts = [(float(xs[i]), float(ys[i])) for i in range(N)] + [(float(xs[0]), float(ys[0]))]
+        col = (255, 255, 255) if lag == 0 else (210, 212, 220)
+        dl.line(pts, fill=col + (int(235 * al * eq_a),), width=max(1, int(wd * s)), joint="curve")
+    g = lay_.resize((lay_.width // 4, lay_.height // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(3))
+    gl = Image.new("RGBA", g.size, (255, 255, 255, 0))
+    gl.putalpha(g.getchannel("A").point(lambda q: min(255, int(q * 2.2))))
+    frame.alpha_composite(gl.resize(lay_.size, Image.BILINEAR), (int(cx - R), int(cy - R)))
+    frame.alpha_composite(lay_, (int(cx - R), int(cy - R)))
+
+
 def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     F = cfg["fonts"]
     s = W / 1920
@@ -2924,6 +3125,9 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     elif bgsrc == "moon-lake":
         bg = moon_lake_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7), moon_xy=tuple(cfg.get("moon_xy", (0.14, 0.17))))
         sc.drift, sc.bg_pulse = 0.22, 0.45  # phong cảnh: trôi rất nhẹ, không nháy cả bầu trời
+    elif bgsrc in ("mono-smoke", "mono-moon"):
+        bg = mono_sky_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7), "moon" if bgsrc == "mono-moon" else "smoke")
+        sc.drift, sc.bg_pulse = 0.12, 0.25
     elif bgsrc == "mono-wall":
         bg = mono_wall_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
         sc.drift, sc.bg_pulse = 0.15, 0.3
@@ -3007,6 +3211,8 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
         silk_build(sc, cfg, W, H, s, cfg.get("seed", 7))
     if sc.atmos == "blinds":
         blinds_build(sc, cfg, W, H, s, cfg.get("seed", 7))
+    if sc.atmos in ("smoke", "moonsky"):
+        mono_build(sc, cfg, W, H, s, cfg.get("seed", 7))
     if sc.atmos == "stars":
         stars_build(sc, cfg, W, H, s, cfg.get("seed", 7))
     if sc.eq_style == "scope" and not hasattr(sc, "wav"):
@@ -3240,6 +3446,9 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     elif sc.atmos == "blinds":
         blinds_render_back(sc, frame, t, k, b, inten, pulse)
         g = sc.accent
+    elif sc.atmos in ("smoke", "moonsky"):
+        mono_render_back(sc, frame, t, k, b, inten, pulse)
+        g = sc.accent
     elif sc.atmos == "stars":
         stars_render_back(sc, frame, t, k, b, inten, hi)
         g = sc.accent
@@ -3382,13 +3591,17 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     dxs, dys = shake_xy(t, 5 * s * b * inten * (0.4 if sc.punch else 1.0))
     cx, cy = tx_ + dxs, ty_ + dys
 
-    if sc.atmos in ("rain-glass", "ink", "ember", "noir", "silk", "stars", "blinds") and reveal is None and scan_r is None:
+    if sc.atmos in ("rain-glass", "ink", "ember", "noir", "silk", "stars", "blinds", "smoke", "moonsky") and reveal is None and scan_r is None:
         amber_halo(sc, frame, cx, cy, scale, b, inten, min(1.0, 0.3 + eq_a))
     # sóng nhạc sọc hai bên thẻ
     if sc.eq_style == "scope" and reveal is None and scan_r is None and not intro and not outro:
         noir_shock(sc, frame, k, cx, cy, scale, pulse)
     if eq_a > 0.01 and sc.eq_style == "brush":  # dải cọ ở đáy, không phụ thuộc thẻ
         brush_eq(sc, frame, bars, k, lay, inten, eq_a)
+    elif eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style in ("rays", "rings"):  # tia / vòng lan quanh thẻ
+        (rays_eq if sc.eq_style == "rays" else rings_eq)(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a)
+    elif eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style == "contour":  # viền gợn ôm thẻ
+        contour_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a)
     elif eq_a > 0.01 and sc.eq_style == "ridge":  # núi xếp lớp ở đáy
         ridge_eq(sc, frame, bars, k, lay, inten, eq_a)
     elif eq_a > 0.01 and sc.eq_style == "scope":  # dao động ký ở đáy, không phụ thuộc thẻ
@@ -3538,7 +3751,7 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
         frame.alpha_composite(scale_alpha(sc.drops, 0.7))
     elif sc.atmos == "rain-glass":
         amber_render_front(sc, frame, t)
-    elif sc.atmos in ("ember", "blinds"):
+    elif sc.atmos in ("ember", "blinds", "smoke", "moonsky"):
         ember_render_front(sc, frame, t, k)
     im = frame.convert("RGB")
     if sc.punch and not intro and not outro:  # giật ảnh theo kick
