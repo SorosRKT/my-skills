@@ -29,6 +29,7 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `card-lyrics` + `"theme": "crimson-ink"` | `examples/preview-card-lyrics-crimson-ink.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "ember-film"` | `examples/preview-card-lyrics-ember-film.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "starlight"` | `examples/preview-card-lyrics-starlight.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "mono-blinds"` | `examples/preview-card-lyrics-mono-blinds.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "steel-light"` | `examples/preview-card-lyrics-steel-light.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 | `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
@@ -129,11 +130,17 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     (lens flare ngang kiểu anamorphic). Màu nhấn vàng `#f2c14e`.
   - `"steel-light"`: cùng bộ sóng/intro/outro với starlight nhưng nền `noir-grunge` (tường bê tông + song sắt mờ)
     với tia sáng thể tích xuyên khói (`noir`). Người dùng xem thử và chê nền này "không đẹp": đừng đề xuất trước.
+  - `"mono-blinds"` (ảnh bìa đen trắng, ballad buồn; tham khảo ánh sáng film noir): nền `mono-wall` (tường vữa
+    xám than), atmosphere `blinds` (**nắng xuyên rèm lá sách** đổ sọc chéo lên tường, trôi chậm, mây che lúc sáng lúc
+    mờ, **loé sáng ở phách mạnh** = kiểu nháy theo nhạc; bụi chỉ hiện trong vệt nắng; xước + bụi phim); sóng `ridge`
+    (**núi xếp lớp** kiểu bìa Unknown Pleasures: 14 đường phổ của các khung vừa qua chồng từ xa tới gần, đường gần che
+    đường xa, đỉnh nhô ở giữa); intro `blinds`: 12 **lá rèm lật mở** lần lượt lộ thẻ, outro lật đóng; chuyển cảnh
+    `flicker` (chớp phim chiếu + khung giật dọc). Mọi thứ trắng/xám, không màu.
   - Nền thử khác: `silk-night` + atmosphere `silk` (dải lụa sáng uốn lượn), hoặc ảnh bìa phóng mờ + `silk`.
     Khi chưa chắc nền nào hợp: dựng 2–3 khung thử bằng ảnh thật, gửi người dùng chọn (họ chọn nhanh, hợp ý hơn).
-  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/`ink-wash`/`ember-film`/`star-night`/`silk-night`/`noir-grunge`/đường dẫn ảnh), `atmosphere`
-    (`gold`/`rain`/`fireflies`/`rain-glass`/`ink`/`ember`/`stars`/`silk`/`noir` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`/`brush`/`dots`/`scope`),
-    `transition` (`warp`/`glitch`/`ripple`/`whip`/`inkbleed`/`leak`/`flare`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`/`paint`/`burn`/`spot`), `punch`, `accent`, `glow`.
+  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/`ink-wash`/`ember-film`/`star-night`/`silk-night`/`noir-grunge`/`mono-wall`/đường dẫn ảnh), `atmosphere`
+    (`gold`/`rain`/`fireflies`/`rain-glass`/`ink`/`ember`/`stars`/`silk`/`noir`/`blinds` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`/`brush`/`dots`/`scope`/`ridge`),
+    `transition` (`warp`/`glitch`/`ripple`/`whip`/`inkbleed`/`leak`/`flare`/`flicker`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`/`paint`/`burn`/`spot`/`blinds`), `punch`, `accent`, `glow`.
   - `"flash_ranges": [[giây_đầu, giây_cuối], ...]`: đoạn (thường là rap để trống lời) cho thẻ ảnh nháy theo phách.
   - Chống đè chữ: `title_leading` (mặc định 1.26 × cỡ chữ tên bài), `lyric_step` (mặc định 60 px ở 1080p),
     `lyric_bottom` (mép dưới vùng lời, mặc định 0.95 H; 0.86 với sóng `brush`/`dots`/`scope`).
@@ -197,6 +204,7 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
    để soi trước khi render cả bài.
 4. Mỗi bài biến tấu khác bài trước (nền, sóng, hiệu ứng, intro/outro); thêm giao diện mới, không xoá kiểu cũ.
    Người dùng muốn sáng tạo thật sự: **tham khảo mẫu lyric video/visualizer trên mạng trước** rồi mới thiết kế.
+   Gửi ảnh từng bước cho người dùng xem (giao diện thử → khung có lời → video); họ không ưng sẽ báo.
 5. Đoạn rap không có lời: để trống, thẻ thả trôi giữa khung (hoặc nháy theo nhạc bằng `flash_ranges` nếu người
    dùng muốn); chỉ đoạn có vocal mới chạy chữ.
 6. Giao file: crf 16, cắt 400 MB, kiểm md5; báo giờ theo giờ Việt Nam. Cắt đúng tên mà `ghep.bat` của người dùng

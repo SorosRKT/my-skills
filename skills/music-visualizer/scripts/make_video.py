@@ -1101,6 +1101,12 @@ CL_THEMES = {
     "starlight": {"background": "star-night", "atmosphere": "stars", "eq_style": "scope", "transition": "flare",
                   "intro_reveal": "spot", "accent": "#f2c14e", "glow": "#fff0c4", "punch": False,
                   "fx": {"rgb_split": 0, "flash": 0.25}},
+    # rèm nắng đen trắng (ảnh bìa trắng đen, ballad buồn): tường vữa xám than, nắng xuyên rèm lá sách đổ sọc chéo
+    # (trôi chậm, loé sáng ở phách mạnh), bụi chỉ hiện trong vệt nắng, xước phim; sóng núi xếp lớp kiểu Unknown
+    # Pleasures; intro lá rèm lật mở lộ thẻ, outro lật đóng; chuyển cảnh chớp phim chiếu
+    "mono-blinds": {"background": "mono-wall", "atmosphere": "blinds", "eq_style": "ridge", "transition": "flicker",
+                    "intro_reveal": "blinds", "accent": "#e6e6e6", "glow": "#ffffff", "punch": False,
+                    "fx": {"rgb_split": 0, "flash": 0.2}},
 }
 
 
@@ -2753,6 +2759,150 @@ def stars_render_back(sc, frame, t, k, b, inten, hi):
     frame.alpha_composite(lay)
 
 
+def mono_wall_bg(W, H, seed):
+    """Nền tường vữa đen trắng: xám than, sáng dần về góc trên phải (phía cửa sổ), vân vữa + hạt, tối viền."""
+    rng = np.random.default_rng(seed)
+    w, h = W // 2, H // 2
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    u, v = xx / w, yy / h
+    acc = np.zeros((h, w), np.float32)
+    for sc_, k in ((70, 0.5), (18, 0.3), (4, 0.2)):
+        g = rng.random((h // sc_ + 3, w // sc_ + 3)).astype(np.float32)
+        im = Image.fromarray((g * 255).astype(np.uint8)).resize(((w // sc_ + 3) * sc_, (h // sc_ + 3) * sc_), Image.BICUBIC)
+        acc += np.asarray(im, np.float32)[:h, :w] / 255 * k
+    lum = 22 + 34 * np.exp(-((u - 0.78) ** 2 / 0.35 + (v - 0.2) ** 2 / 0.5)) + (acc - 0.5) * 14
+    lum *= np.clip(1 - 0.6 * (((u - 0.5) / 0.8) ** 2 + ((v - 0.5) / 0.9) ** 2), 0.25, 1)
+    arr = np.stack([lum, lum, lum * 1.03], -1)
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).resize((W, H), Image.BICUBIC)
+
+
+def blinds_build(sc, cfg, W, H, s, seed):
+    """Nắng xuyên rèm lá sách đổ sọc chéo lên tường (trôi chậm), bụi lơ lửng chỉ hiện trong vệt nắng, quầng trắng
+    sau thẻ, mốc loé sọc nắng theo phách."""
+    w, h = W // 2, H // 2
+    yy, xx = np.mgrid[0:2 * h, 0:2 * w].astype(np.float32)  # rộng gấp đôi để trượt
+    ang = math.radians(-24)
+    p = (xx * math.sin(ang) + yy * math.cos(ang))
+    per = 34.0
+    ph = (p % per) / per
+    stripe = np.clip((np.cos(2 * math.pi * ph) + 0.1) * 1.4, 0, 1) ** 1.6
+    cx, cy = w * 1.45, h * 0.35  # vùng nắng: một khung cửa sổ lớn chiếu xiên, mép mềm
+    win = np.exp(-(((xx - cx) * math.cos(ang) - (yy - cy) * math.sin(ang)) / (w * 0.42)) ** 2
+                 - (((xx - cx) * math.sin(ang) + (yy - cy) * math.cos(ang)) / (h * 0.6)) ** 2)
+    sc.blind_map = (stripe * win).astype(np.float32)
+    sc.dust_big = particles(W, H, 60, seed + 152, (255, 255, 255), sizes=(2, 3, 5), probs=(.5, .35, .15))
+    sc.dust_small = particles(W, H, 160, seed + 153, (255, 255, 255), sizes=(2,), probs=(1.0,))
+    Rh = int(sc.cs * 1.2)
+    yy2, xx2 = np.mgrid[0:2 * Rh, 0:2 * Rh].astype(np.float32)
+    d = np.sqrt((xx2 - Rh) ** 2 + (yy2 - Rh) ** 2) / Rh
+    halo = Image.new("RGBA", (2 * Rh, 2 * Rh), (255, 255, 255, 0))
+    halo.putalpha(Image.fromarray((np.clip(1 - d, 0, 1) ** 2.6 * 140).astype(np.uint8), "L"))
+    sc.halo = halo
+    sc.spec_hist = None
+
+
+def blinds_render_back(sc, frame, t, k, b, inten, pulse):
+    W, H, s = sc.W, sc.H, sc.s
+    w, h = W // 2, H // 2
+    ox = int((t * 3.0) % 68)  # sọc nắng trượt rất chậm (mây che / nắng dịch)
+    oy = int(h * 0.25 + h * 0.08 * math.sin(2 * math.pi * t / 41))
+    m = sc.blind_map[oy:oy + h, ox + w // 2:ox + w // 2 + w]
+    flare = 0.0
+    for k0 in noir_shocks(sc, pulse):  # loé nắng theo phách mạnh
+        u = (k - k0) / sc.fps
+        if 0 <= u < 0.7:
+            flare = max(flare, (1 - u / 0.7) ** 2)
+    cloud = 0.82 + 0.18 * math.sin(2 * math.pi * t / 17) * math.sin(2 * math.pi * t / 29)
+    a = np.clip(m * (0.2 * cloud + 0.4 * flare + 0.06 * b * inten), 0, 1)
+    lay = Image.new("RGBA", (w, h), (255, 250, 240, 0))
+    lay.putalpha(Image.fromarray((a * 255).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(3)))
+    frame.alpha_composite(lay.resize((W, H), Image.BILINEAR))
+    mask = Image.fromarray(np.clip(m * 255 * 1.4 + 40, 0, 255).astype(np.uint8), "L").resize((W, H), Image.BILINEAR)
+    dust = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    for layer, spd, al in ((sc.dust_big, 7, 0.75), (sc.dust_small, 11, 0.8)):
+        off = int((t * spd * s) % H)
+        dust.alpha_composite(scale_alpha(layer.crop((0, H - off, W, 2 * H - off)), al))
+    dust.putalpha(ImageChops.multiply(dust.getchannel("A"), mask))
+    frame.alpha_composite(dust)
+
+
+def ridge_eq(sc, frame, bars, k, lay, inten, eq_a):
+    """Sóng núi xếp lớp (kiểu bìa Unknown Pleasures): 14 đường phổ của các khung vừa qua xếp chồng từ xa (trên) tới gần
+    (dưới), mỗi đường che phần phía sau bằng mảng tối, đỉnh nhô ở giữa, phẳng dần ra hai mép."""
+    W, H, s = sc.W, sc.H, sc.s
+    nb = len(bars[k])
+    N = 14
+    gap = (8 if lay == 1 else 6.5) * s
+    amp = (110 if lay == 1 else 66) * s
+    n = 220
+    xs = np.linspace(0, W, n, dtype=np.float32)
+    dd = np.abs(xs - W / 2) / (W / 2)
+    env = np.exp(-(dd / 0.42) ** 2) * 0.9 + 0.1 * np.exp(-(dd / 0.9) ** 2)
+    base = H - 24 * s
+    hgt = int(N * gap + amp * 1.5 + 30 * s)
+    top = int(base - hgt + 10 * s)
+    layer = Image.new("RGBA", (W, hgt), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(layer)
+    rng = np.random.default_rng(5)
+    jit = rng.uniform(-1, 1, (N, n)).astype(np.float32)
+    for i in range(N - 1, -1, -1):  # xa trước, gần sau (đè lên)
+        kk = max(0, k - i * 2)
+        bk = np.asarray(bars[kk], np.float32) * (1 + 0.8 * np.arange(nb) / nb)
+        v = np.clip(np.interp(dd * (nb - 1), np.arange(nb), bk), 0, 1.2)
+        v = np.convolve(np.pad(v, 3, mode="edge"), np.ones(7) / 7, mode="valid")
+        y0 = base - top - i * gap
+        y = y0 - (v ** 1.3 * amp * env * (0.6 + 0.4 * inten) + jit[i] * 1.2 * s * env)
+        pts = [(float(xs[j]), float(y[j])) for j in range(n)]
+        dl.polygon(pts + [(W, y0 + gap * 0.8), (0, y0 + gap * 0.8)], fill=(10, 10, 12, int(235 * eq_a)))
+        fade = 1 - i / N * 0.7
+        dl.line(pts, fill=(245, 245, 245, int(235 * fade * eq_a)), width=max(1, int(1.6 * s)), joint="curve")
+    g = layer.resize((W // 4, max(1, hgt // 4)), Image.BILINEAR).filter(ImageFilter.GaussianBlur(2))
+    gl = Image.new("RGBA", g.size, (255, 255, 255, 0))
+    gl.putalpha(g.getchannel("A").point(lambda q: min(255, int(q * 0.5))))
+    frame.alpha_composite(gl.resize(layer.size, Image.BILINEAR), (0, max(0, top)), (0, max(0, -top)))
+    frame.alpha_composite(layer, (0, max(0, top)), (0, max(0, -top)))
+
+
+def blinds_card(sc, frame, card, cx, cy, r, t, out=False):
+    """Intro: thẻ hiện qua 12 lá rèm lật mở lần lượt từ trên xuống (lá đang lật co dọc + tối hơn, mép lá sáng).
+    Outro (out=True, r: 1 → 0): lá rèm lật đóng từ dưới lên."""
+    w, h = card.size
+    N = 12
+    sh = h / N
+    ox, oy = int(cx - w / 2), int(cy - h / 2)
+    lay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    for i in range(N):
+        j = (N - 1 - i) if out else i
+        q = min(1.0, max(0.0, (r * 1.45 - j / N * 0.45) / 1.0))
+        if q <= 0.01:
+            continue
+        op = math.sin(q * math.pi / 2)
+        y0, y1 = int(i * sh), int((i + 1) * sh)
+        strip = card.crop((0, y0, w, y1))
+        hh = max(1, int((y1 - y0) * op))
+        strip = strip.resize((w, hh), Image.BILINEAR)
+        if op < 0.98:
+            dk = Image.new("RGBA", strip.size, (0, 0, 0, 0))
+            dk.putalpha(strip.getchannel("A").point(lambda v: int(v * 0.55 * (1 - op))))
+            strip.alpha_composite(dk)
+        yc = int((y0 + y1) / 2 - hh / 2)
+        lay.alpha_composite(strip, (0, yc))
+        if op < 0.98:
+            ImageDraw.Draw(lay).line([(0, yc), (w, yc)], fill=(255, 255, 255, int(160 * (1 - op))), width=1)
+    frame.alpha_composite(lay, (ox, oy))
+
+
+def cl_flicker(sc, im, p, k):
+    """Chuyển cảnh phim chiếu: chớp sáng/tối không đều + khung giật dọc nhẹ."""
+    rng = np.random.default_rng(k * 7 + 1)
+    W, H = sc.W, sc.H
+    dy = int(rng.uniform(-1, 1) * 18 * sc.s * p)
+    if dy:
+        im = ImageChops.offset(im, 0, dy)
+    lv = 1 + (rng.uniform(-0.35, 0.6)) * p
+    return im.point(lambda v: min(255, int(v * lv)))
+
+
 def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     F = cfg["fonts"]
     s = W / 1920
@@ -2774,6 +2924,9 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     elif bgsrc == "moon-lake":
         bg = moon_lake_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7), moon_xy=tuple(cfg.get("moon_xy", (0.14, 0.17))))
         sc.drift, sc.bg_pulse = 0.22, 0.45  # phong cảnh: trôi rất nhẹ, không nháy cả bầu trời
+    elif bgsrc == "mono-wall":
+        bg = mono_wall_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
+        sc.drift, sc.bg_pulse = 0.15, 0.3
     elif bgsrc in ("silk-night", "star-night"):
         bg = night_sky_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7), "star" if bgsrc == "star-night" else "silk")
         sc.drift, sc.bg_pulse = 0.2, 0.35
@@ -2852,6 +3005,8 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
         noir_build(sc, cfg, W, H, s, cfg.get("seed", 7))
     if sc.atmos == "silk":
         silk_build(sc, cfg, W, H, s, cfg.get("seed", 7))
+    if sc.atmos == "blinds":
+        blinds_build(sc, cfg, W, H, s, cfg.get("seed", 7))
     if sc.atmos == "stars":
         stars_build(sc, cfg, W, H, s, cfg.get("seed", 7))
     if sc.eq_style == "scope" and not hasattr(sc, "wav"):
@@ -2918,7 +3073,7 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     sc.lyr_y = y + int(6 * s)
     sc.lyr_step = int(cfg.get("lyric_step", 60) * s)  # 38 px chữ hoa có dấu cần ≥ 58 px mỗi hàng để không đè nhau
     sc.lyr_font = (F["bold"], int(38 * s))
-    sc.lyr_rows = min(cfg.get("lyric_rows", 6.2), (H * cfg.get("lyric_bottom", 0.86 if sc.eq_style in ("brush", "dots", "scope") else 0.95) - sc.lyr_y) / sc.lyr_step - 1)  # số hàng lời tối đa
+    sc.lyr_rows = min(cfg.get("lyric_rows", 6.2), (H * cfg.get("lyric_bottom", 0.8 if sc.eq_style == "ridge" else 0.86 if sc.eq_style in ("brush", "dots", "scope") else 0.95) - sc.lyr_y) / sc.lyr_step - 1)  # số hàng lời tối đa
     sc.blocks = lyric_schedule(cfg, n_frames / fps + 1) if sc.has_lyrics else []
     sc.line_cache = {}
     sc.lyric_lead = cfg.get("lyric_lead", 0.35)
@@ -3082,6 +3237,9 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     elif sc.atmos == "silk":
         silk_render_back(sc, frame, t, k, b, inten, hi)
         g = sc.accent
+    elif sc.atmos == "blinds":
+        blinds_render_back(sc, frame, t, k, b, inten, pulse)
+        g = sc.accent
     elif sc.atmos == "stars":
         stars_render_back(sc, frame, t, k, b, inten, hi)
         g = sc.accent
@@ -3131,14 +3289,14 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     card = sc.card_full
     drop_u = None
     wipe_p = (1.0, 1.0, 1.0)
-    if intro and sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot"):
+    if intro and sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds"):
         cx0, cy0 = W / 2, H / 2
         if t_in < 1.7:  # tia sáng quét từ trên xuống / giọt nước rơi rồi sóng loang làm thẻ hiện ra
             scan_r = ease_io((t_in - 0.2) / 1.4)
             if sc.intro_reveal == "drop":
                 scan_r = min(1.0, max(0.0, (t_in - 0.35) / 1.3))
                 drop_u = t_in / 0.35 if t_in < 0.35 else None
-            elif sc.intro_reveal in ("paint", "burn", "spot"):  # nét cọ quét thẻ lên / thẻ cháy lộ ra
+            elif sc.intro_reveal in ("paint", "burn", "spot", "blinds"):  # nét cọ quét thẻ lên / thẻ cháy lộ ra
                 scan_r = min(1.0, max(0.0, (t_in - 0.15) / 1.5))
             elif sc.intro_reveal == "wipe":  # kính mờ hiện ra rồi được lau dần
                 scan_r = ease_io((t_in - 0.3) / 1.35)
@@ -3211,7 +3369,7 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
             yaw, pitch = 14 * (1 - u), -7 * (1 - u)
         else:  # tan thành ô pixel / tia quét ngược lên (ngược intro)
             tx_, ty_ = W / 2, H / 2
-            if sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot"):
+            if sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds"):
                 scan_r = max(0.0, t_out)
                 wipe_p = (1.0, min(1.0, t_out / 0.45), min(1.0, max(0.0, (t_out - 0.45) / 0.55)))
             else:
@@ -3224,13 +3382,15 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     dxs, dys = shake_xy(t, 5 * s * b * inten * (0.4 if sc.punch else 1.0))
     cx, cy = tx_ + dxs, ty_ + dys
 
-    if sc.atmos in ("rain-glass", "ink", "ember", "noir", "silk", "stars") and reveal is None and scan_r is None:
+    if sc.atmos in ("rain-glass", "ink", "ember", "noir", "silk", "stars", "blinds") and reveal is None and scan_r is None:
         amber_halo(sc, frame, cx, cy, scale, b, inten, min(1.0, 0.3 + eq_a))
     # sóng nhạc sọc hai bên thẻ
     if sc.eq_style == "scope" and reveal is None and scan_r is None and not intro and not outro:
         noir_shock(sc, frame, k, cx, cy, scale, pulse)
     if eq_a > 0.01 and sc.eq_style == "brush":  # dải cọ ở đáy, không phụ thuộc thẻ
         brush_eq(sc, frame, bars, k, lay, inten, eq_a)
+    elif eq_a > 0.01 and sc.eq_style == "ridge":  # núi xếp lớp ở đáy
+        ridge_eq(sc, frame, bars, k, lay, inten, eq_a)
     elif eq_a > 0.01 and sc.eq_style == "scope":  # dao động ký ở đáy, không phụ thuộc thẻ
         scope_eq(sc, frame, k, lay, inten, eq_a)
     elif eq_a > 0.01 and sc.eq_style == "dots":  # cột chấm ở đáy, không phụ thuộc thẻ
@@ -3282,6 +3442,8 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
         drop_card(sc, frame, card, cx, cy, scan_r, t)
     elif scan_r is not None and sc.intro_reveal == "wipe":
         wipe_card(sc, frame, card, cx, cy, *wipe_p)
+    elif scan_r is not None and sc.intro_reveal == "blinds":
+        blinds_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
     elif scan_r is not None and sc.intro_reveal == "spot":
         spot_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
     elif scan_r is not None and sc.intro_reveal == "burn":
@@ -3376,7 +3538,7 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
         frame.alpha_composite(scale_alpha(sc.drops, 0.7))
     elif sc.atmos == "rain-glass":
         amber_render_front(sc, frame, t)
-    elif sc.atmos == "ember":
+    elif sc.atmos in ("ember", "blinds"):
         ember_render_front(sc, frame, t, k)
     im = frame.convert("RGB")
     if sc.punch and not intro and not outro:  # giật ảnh theo kick
@@ -3388,6 +3550,8 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
             p = 1 - abs(k - sw) / half_w
             if sc.transition == "glitch":
                 im = cl_glitch(sc, im, p * p * (3 - 2 * p), k)
+            elif sc.transition == "flicker":
+                im = cl_flicker(sc, im, p * p * (3 - 2 * p), k)
             elif sc.transition == "flare":
                 im = cl_flare(sc, im, p * p * (3 - 2 * p))
             elif sc.transition == "leak":
