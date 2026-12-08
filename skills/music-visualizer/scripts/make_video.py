@@ -1078,6 +1078,12 @@ CL_THEMES = {
     # mưa đỏ thẫm: như amber-rain nhưng tông neon đỏ (hợp ảnh bìa phòng đèn đỏ)
     "crimson-rain": {"background": "crimson-city", "atmosphere": "rain-glass", "eq_style": "frame", "transition": "whip",
                      "intro_reveal": "wipe", "accent": "#ff5a66", "glow": "#ffa3aa", "punch": True},
+    # mực đỏ (tông crimson, không mưa): nền giấy tối loang màu nước + mây mực trôi, bụi màu; phách mạnh làm vết mực
+    # loang sau thẻ + quầng đỏ + thẻ nhún nhẹ (KHÔNG giật cả khung, chữ đứng yên); sóng nét cọ ngang đáy khung;
+    # intro thẻ được quét lên bằng nét cọ, outro thẻ tan thành màu nước; chuyển cảnh mực loang từ mép
+    "crimson-ink": {"background": "ink-wash", "atmosphere": "ink", "eq_style": "brush", "transition": "inkbleed",
+                    "intro_reveal": "paint", "accent": "#ff5a66", "glow": "#ffa3aa", "punch": False,
+                    "fx": {"rgb_split": 0, "flash": 0.12}},  # không tách màu/loé cả khung: lời luôn đứng yên, rõ
 }
 
 
@@ -1890,6 +1896,256 @@ def cl_punch(sc, im, a, k):
     return out.point(lambda v: min(255, int(v * (1 + 0.06 * a))))
 
 
+def ink_wash_bg(W, H, seed, tone="crimson"):
+    """Nền giấy tối loang màu nước: chuyển màu đen đỏ, vân giấy, vài vệt màu nước lớn có mép đậm (như mực khô)."""
+    rng = np.random.default_rng(seed)
+    w, h = W // 2, H // 2
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    T = RAIN_TONES.get(tone, RAIN_TONES["crimson"])
+    top, mid, bot = (np.array(c, np.float32) for c in T["grad"])
+    v = yy / h
+    arr = top + (mid - top) * np.clip(v / 0.55, 0, 1)[..., None]
+    arr = arr + (bot - mid) * np.clip((v - 0.55) / 0.45, 0, 1)[..., None]
+    for _ in range(7):  # vệt màu nước: thân nhạt, mép đậm hơn
+        cx, cy = rng.uniform(0, w), rng.uniform(0, h)
+        R = rng.uniform(0.12, 0.32) * w
+        ang = np.arctan2(yy - cy, xx - cx)
+        wob = 1 + 0.18 * np.sin(3 * ang + rng.uniform(0, 6)) + 0.1 * np.sin(7 * ang + rng.uniform(0, 6))
+        d = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2) / (R * wob)
+        body = np.clip(1 - d, 0, 1) ** 0.6 * 0.45
+        rim = np.exp(-((d - 0.97) / 0.09) ** 2) * 0.1
+        col = np.array(T["pal"][rng.integers(0, 3)], np.float32) * rng.uniform(0.12, 0.22)
+        arr += (body + rim)[..., None] * col
+    g = rng.normal(0, 1, (h, w)).astype(np.float32)  # vân giấy
+    g = np.asarray(Image.fromarray(np.clip(g * 40 + 128, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8)),
+                   np.float32) / 128 - 1
+    arr *= (1 + 0.06 * g)[..., None]
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).resize((W, H), Image.BICUBIC)
+    return im.filter(ImageFilter.GaussianBlur(1.5))
+
+
+def ink_splat(R, seed, col):
+    """Vết mực/màu nước bắn: khối loang méo, mép đậm, vài giọt văng quanh, vệt chảy. RGBA cỡ 2R."""
+    rng = np.random.default_rng(seed)
+    S = 2 * R
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    ang = np.arctan2(yy - R, xx - R)
+    wob = 1 + sum(rng.uniform(0.05, 0.16) * np.sin(f * ang + rng.uniform(0, 6)) for f in (3, 5, 8, 13))
+    d = np.sqrt((xx - R) ** 2 + (yy - R) ** 2) / (R * 0.55 * wob)
+    a = np.clip(1 - d, 0, 1) ** 0.35 * 0.55 + np.exp(-((d - 0.96) / 0.06) ** 2) * 0.5 * (d < 1.05)
+    for _ in range(rng.integers(10, 22)):  # giọt văng
+        th, rr = rng.uniform(0, 2 * math.pi), rng.uniform(0.62, 0.95) * R
+        gx, gy, gr = R + rr * math.cos(th), R + rr * math.sin(th), rng.uniform(0.012, 0.05) * R
+        a = np.maximum(a, np.clip(1 - np.sqrt((xx - gx) ** 2 + (yy - gy) ** 2) / gr, 0, 1) ** 0.5 * 0.8)
+    for _ in range(rng.integers(3, 7)):  # tia mảnh toả ra
+        th = rng.uniform(0, 2 * math.pi)
+        L = rng.uniform(0.6, 0.95)
+        px, py = xx - R, yy - R
+        along = px * math.cos(th) + py * math.sin(th)
+        across = -px * math.sin(th) + py * math.cos(th)
+        ray = np.exp(-(across / (R * 0.012 * (1.2 - along / R))) ** 2) * ((along > R * 0.4) & (along < R * L))
+        a = np.maximum(a, ray * 0.6)
+    img = Image.new("RGBA", (S, S), col + (0,))
+    img.putalpha(Image.fromarray(np.clip(a * 255, 0, 255).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(R * 0.006 + 0.5)))
+    return img
+
+
+def ink_build(sc, cfg, W, H, s, seed):
+    """Không mưa: mây mực trôi chậm, bụi màu lơ lửng, vết mực loang theo phách, quầng sau thẻ, nét cọ cho intro."""
+    rng = np.random.default_rng(seed + 71)
+    a_ = np.array(sc.accent, np.float32)
+    m = sc.margin
+    sc.ink = [fog_layer(W, H, seed + 72, tuple(int(c * 0.55) for c in a_)),
+              fog_layer(W, H, seed + 73, (150, 70, 85))]
+    sc.dust_big = particles(W, H, 40, seed + 74, tuple(int(min(255, c * 1.1)) for c in a_), sizes=(5, 8, 12), probs=(.5, .3, .2))
+    sc.dust_small = particles(W, H, 90, seed + 75, (255, 200, 205), sizes=(2, 3), probs=(.6, .4))
+    sc.splats = [ink_splat(int(rng.uniform(260, 380) * s), seed + 80 + i,
+                           tuple(int(min(255, c * f)) for c in a_)) for i, f in enumerate((0.9, 0.75, 1.0, 0.6, 0.85, 0.7))]
+    R = int(sc.cs * 1.15)
+    yy, xx = np.mgrid[0:2 * R, 0:2 * R].astype(np.float32)
+    d = np.sqrt((xx - R) ** 2 + (yy - R) ** 2) / R
+    halo = Image.new("RGBA", (2 * R, 2 * R), sc.accent + (0,))
+    halo.putalpha(Image.fromarray((np.clip(1 - d, 0, 1) ** 2.2 * 255).astype(np.uint8), "L"))
+    sc.halo = halo
+    # vân cọ khô (dải ngang lốm đốm) cho sóng nét cọ
+    tw = W * 2
+    g = rng.random((18, tw // 60)).astype(np.float32)
+    tex = Image.fromarray((g * 255).astype(np.uint8)).resize((tw, 18), Image.BICUBIC).resize((tw, int(200 * s)), Image.BICUBIC)
+    sc.brush_tex = np.clip(0.55 + (np.asarray(tex, np.float32) / 255 - 0.5) * 1.1, 0.3, 1.0)
+    # nhiễu cho mép nét cọ / tan màu
+    cs3 = max(8, sc.cs // 3)
+    nz = rng.random((cs3 // 10 + 2, cs3 // 10 + 2)).astype(np.float32)
+    nz = np.asarray(Image.fromarray((nz * 255).astype(np.uint8)).resize((cs3, cs3), Image.BICUBIC), np.float32) / 255
+    fine = rng.random((cs3, cs3)).astype(np.float32)
+    sc.ink_noise = nz * 0.9 + fine * 0.1
+    sc.paint_strokes = []
+    for i in range(7):  # 7 nét cọ chéo phủ kín thẻ, nét sau đè nét trước
+        y0 = -0.05 + i * 0.17
+        sl = rng.uniform(-0.12, 0.12)
+        sc.paint_strokes.append(((-0.1, y0 + sl), (1.1, y0 - sl + rng.uniform(-0.05, 0.05)), rng.uniform(0.2, 0.26)))
+    big = max(8, W // 4)
+    nzt = rng.random((H // 40 + 2, W // 40 + 2)).astype(np.float32)
+    sc.bleed_noise = np.asarray(Image.fromarray((nzt * 255).astype(np.uint8)).resize((big, H // 4), Image.BICUBIC),
+                                np.float32) / 255
+
+
+def ink_blooms(sc, pulse):
+    """Mốc vết mực loang: các phách mạnh, cách nhau ≥ 0.45 s (tính một lần)."""
+    if hasattr(sc, "blooms"):
+        return sc.blooms
+    fps = sc.fps
+    rng = np.random.default_rng(123)
+    out, last = [], -10 ** 9
+    for k in range(1, len(pulse)):
+        if pulse[k] >= 0.99 and pulse[k - 1] < 0.99 and k - last > 0.45 * fps and intensity(sc, k) > 0.45:
+            out.append((k, int(rng.integers(0, len(sc.splats))), rng.uniform(0.08, 0.92), rng.uniform(0.12, 0.88),
+                        rng.uniform(0, 360)))
+            last = k
+    sc.blooms = out
+    return out
+
+
+def ink_render_back(sc, frame, t, k, b, inten, pulse, hi):
+    W, H, s, m = sc.W, sc.H, sc.s, sc.margin
+    lift = 0.35 + 0.65 * min(1.0, 0.5 * b * inten + 0.3)
+    for i, sm in enumerate(sc.ink):  # mây mực mềm trôi ngang ngược chiều
+        fx = int((t * (9 + 5 * i) * s * (1 if i == 0 else -1)) % W)
+        frame.alpha_composite(scale_alpha(sm.crop((fx, 0, fx + W, H)), min(1.0, (1.0 if i == 0 else 0.7) * lift)))
+    for k0, idx, fx, fy, rot in ink_blooms(sc, pulse):  # vết mực loang theo phách
+        u = (k - k0) / sc.fps
+        if u < 0 or u > 1.8:
+            continue
+        g = ease_out(u / 0.5)
+        al = (1 - ease_io((u - 0.25) / 1.55)) * 0.55
+        spr = sc.splats[idx]
+        sz = max(8, int(spr.width * (0.55 + 0.45 * g)))
+        im = spr.resize((sz, sz), Image.BILINEAR).rotate(rot)
+        x, y = int(fx * W - sz / 2), int(fy * H - sz / 2)
+        frame.alpha_composite(scale_alpha(im, al), (max(0, x), max(0, y)), (max(0, -x), max(0, -y)))
+    for layer, spd, a in ((sc.dust_big, 10, 0.35 + 0.25 * min(1.0, hi)), (sc.dust_small, 18, 0.45 + 0.2 * b)):
+        off = int((t * spd * s) % H)
+        frame.alpha_composite(scale_alpha(layer.crop((0, H - off, W, 2 * H - off)), a))
+
+
+def brush_eq(sc, frame, bars, k, lay, inten, eq_a):
+    """Sóng nét cọ: một dải mực ngang chạy hết bề ngang đáy khung, dày mỏng theo phổ (trầm giữa, cao ra mép),
+    vân cọ khô trôi ngang, sống sáng mảnh ở giữa, có quầng."""
+    W, H, s = sc.W, sc.H, sc.s
+    nb = len(bars[k])
+    t = k / sc.fps
+    n = 241
+    xs = np.linspace(0, W, n, dtype=np.float32)
+    dd = np.abs(xs - W / 2) / (W / 2)
+    bk = np.asarray(bars[k], np.float32) * (1 + 1.0 * np.arange(nb) / nb)
+    v = np.clip(np.interp(dd * (nb - 1), np.arange(nb), bk), 0, 1.2)
+    v = np.convolve(np.pad(v, 5, mode="edge"), np.ones(11) / 11, mode="valid")
+    amp = (95 if lay == 1 else 58) * s * (0.6 + 0.4 * inten)
+    base = H - (78 if lay == 1 else 62) * s
+    taper = np.clip(np.minimum(xs, W - xs) / (W * 0.06), 0, 1)
+    up = (4 * s + v ** 1.2 * amp) * taper
+    dn = up * 0.45
+    wav = 6 * s * np.sin(xs / W * 9 + t * 1.3)
+    hgt = int(amp * 1.6 + 40 * s)
+    top = int(base - amp * 1.2 - 20 * s)
+    yy = np.arange(hgt, dtype=np.float32)[:, None] + top
+    yi = np.interp(np.arange(W), xs, base + wav)
+    ui = np.interp(np.arange(W), xs, up)
+    di = np.interp(np.arange(W), xs, dn)
+    inside = np.clip(np.minimum(yy - (yi - ui), (yi + di) - yy) / (2.5 * s), 0, 1)
+    tex = sc.brush_tex
+    sh = int((t * 120 * s) % (tex.shape[1] - W))
+    ty = np.clip(((yy - (yi - ui)) / np.maximum(ui + di, 1)) * (tex.shape[0] - 1), 0, tex.shape[0] - 1).astype(int)
+    tx = np.arange(W)[None, :] + sh
+    dry = tex[ty, np.broadcast_to(tx, ty.shape)]
+    a = inside * dry
+    core = np.exp(-((yy - yi) / (1.6 * s)) ** 2) * np.clip(ui / (10 * s), 0, 1)
+    acc = np.array(sc.accent, np.float32)
+    rgb = acc[None, None] * (0.75 + 0.25 * dry[..., None]) + (255 - acc)[None, None] * core[..., None] * 0.85
+    al = np.clip(a * 210 + core * 240, 0, 255) * eq_a
+    lay_ = Image.fromarray(np.concatenate([np.clip(rgb, 0, 255), al[..., None]], -1).astype(np.uint8), "RGBA")
+    g = lay_.resize((W // 4, max(1, hgt // 4)), Image.BILINEAR).filter(ImageFilter.GaussianBlur(3))
+    gl = Image.new("RGBA", g.size, sc.accent + (0,))
+    gl.putalpha(g.getchannel("A").point(lambda q: min(255, int(q * 1.6))))
+    frame.alpha_composite(gl.resize(lay_.size, Image.BILINEAR), (0, max(0, top)), (0, max(0, -top)))
+    frame.alpha_composite(lay_, (0, max(0, top)), (0, max(0, -top)))
+
+
+def paint_card(sc, frame, card, cx, cy, r, t, out=False):
+    """Intro: thẻ được quét lên bằng 7 nét cọ (màu nhấn đi trước, ảnh hiện sau, mép nét lởm chởm).
+    Outro (out=True): thẻ tan thành màu nước theo nhiễu, mép tan ánh màu nhấn."""
+    w, h = card.size
+    s = sc.s
+    nz = sc.ink_noise
+    n3 = nz.shape[0]
+    if out:
+        thr = r * 1.15 - 0.1  # r: 1 → 0
+        keep = np.clip((thr - nz) / 0.05, 0, 1)
+        edge = np.exp(-((nz - thr) / 0.05) ** 2)
+        m = Image.fromarray((keep * 255).astype(np.uint8), "L").resize((w, h), Image.BILINEAR)
+        e = Image.fromarray((edge * 220 * min(1.0, r * 3)).astype(np.uint8), "L").resize((w, h), Image.BILINEAR)
+        part = card.copy()
+        part.putalpha(ImageChops.multiply(card.getchannel("A"), m))
+        rim = Image.new("RGBA", (w, h), sc.accent + (0,))
+        rim.putalpha(ImageChops.multiply(card.getchannel("A"), e))
+        frame.alpha_composite(rim.filter(ImageFilter.GaussianBlur(3 * s)), (int(cx - w / 2), int(cy - h / 2)))
+        frame.alpha_composite(part, (int(cx - w / 2), int(cy - h / 2)))
+        return
+
+    def mask_at(q):
+        mk = Image.new("L", (n3, n3), 0)
+        d = ImageDraw.Draw(mk)
+        N = len(sc.paint_strokes)
+        for i, ((x0, y0), (x1, y1), wd) in enumerate(sc.paint_strokes):
+            pi = min(1.0, max(0.0, (q - i / N * 0.75) / 0.28))
+            if pi <= 0:
+                continue
+            xe, ye = x0 + (x1 - x0) * pi, y0 + (y1 - y0) * pi
+            d.line([(x0 * n3, y0 * n3), (xe * n3, ye * n3)], fill=255, width=max(2, int(wd * n3)))
+            rr = wd * n3 / 2
+            d.ellipse([xe * n3 - rr, ye * n3 - rr, xe * n3 + rr, ye * n3 + rr], fill=255)
+        a = np.asarray(mk.filter(ImageFilter.GaussianBlur(2)), np.float32) / 255
+        a = np.clip((a - 0.5 + 0.45 * (nz - 0.5)) * 5 + 0.5, 0, 1)  # mép lởm chởm như lông cọ
+        return Image.fromarray((a * 255).astype(np.uint8), "L").resize((w, h), Image.BILINEAR)
+
+    lead = mask_at(r + 0.045)
+    m = mask_at(r) if r < 1 else Image.new("L", (w, h), 255)
+    if not hasattr(sc, "paint_tex"):  # lớp sơn đỏ thẫm có vân lông cọ (không phẳng màu)
+        nzr = Image.fromarray((nz * 255).astype(np.uint8), "L").resize((w, h), Image.BICUBIC)
+        stre = Image.fromarray((np.random.default_rng(3).random((h // 6 + 1, 8)) * 255).astype(np.uint8), "L").resize((w, h), Image.BICUBIC)
+        lum = ImageChops.add(nzr.point(lambda v: v // 2), stre.point(lambda v: v // 2))
+        acc = np.array(sc.accent, np.float32)
+        L = np.asarray(lum, np.float32)[..., None] / 255
+        rgb = acc * (0.35 + 0.5 * L)
+        sc.paint_tex = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8)).convert("RGBA")
+    paint = sc.paint_tex.copy()
+    paint.putalpha(ImageChops.multiply(card.getchannel("A"), lead.point(lambda v: v * 235 // 255)))
+    frame.alpha_composite(paint, (int(cx - w / 2), int(cy - h / 2)))
+    part = card.copy()
+    part.putalpha(ImageChops.multiply(card.getchannel("A"), m))
+    frame.alpha_composite(part, (int(cx - w / 2), int(cy - h / 2)))
+
+
+def cl_inkbleed(sc, im, p):
+    """Chuyển cảnh mực loang: mảng mực đậm lan theo nhiễu từ mép vào, lớn nhất ở mốc đổi bố cục, viền ánh màu nhấn."""
+    W, H = sc.W, sc.H
+    nz = sc.bleed_noise
+    h, w = nz.shape
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    edge = np.minimum(np.minimum(xx, w - 1 - xx) / w, np.minimum(yy, h - 1 - yy) / h) * 2.2
+    f = nz * 0.55 + edge * 0.45
+    thr = p * 0.78
+    cov = np.clip((thr - f) / 0.04, 0, 1)
+    rim = np.exp(-((f - thr) / 0.025) ** 2) * (p > 0.02)
+    acc = np.array(sc.accent, np.float32)
+    rgb = np.array([12, 3, 6], np.float32)[None, None] * cov[..., None] + acc[None, None] * rim[..., None]
+    a = np.clip(cov * 0.92 + rim * 0.8, 0, 1)
+    ov = Image.fromarray(np.concatenate([np.clip(rgb, 0, 255), (a * 255)[..., None]], -1).astype(np.uint8), "RGBA")
+    ov = ov.resize((W, H), Image.BILINEAR).filter(ImageFilter.GaussianBlur(2))
+    out = im.convert("RGBA")
+    out.alpha_composite(ov)
+    return out.convert("RGB")
+
+
 def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     F = cfg["fonts"]
     s = W / 1920
@@ -1911,6 +2167,9 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     elif bgsrc == "moon-lake":
         bg = moon_lake_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7), moon_xy=tuple(cfg.get("moon_xy", (0.14, 0.17))))
         sc.drift, sc.bg_pulse = 0.22, 0.45  # phong cảnh: trôi rất nhẹ, không nháy cả bầu trời
+    elif bgsrc == "ink-wash":
+        bg = ink_wash_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
+        sc.drift, sc.bg_pulse = 0.3, 0.5
     elif bgsrc in ("amber-city", "crimson-city"):
         sc.tone = "crimson" if bgsrc == "crimson-city" else "amber"
         bg = amber_city_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7), sc.tone)
@@ -1969,6 +2228,9 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     sc.shadow, sc.shadow_pad = sh, P
     if sc.atmos == "rain-glass":
         amber_build(sc, cfg, W, H, s, cfg.get("seed", 7))
+    if sc.atmos == "ink":
+        ink_build(sc, cfg, W, H, s, cfg.get("seed", 7))
+    sc.flash_ranges = [tuple(x) for x in cfg.get("flash_ranges", [])]
     # ô pixel cho intro: bìa nhỏ + bản vỡ ô
     sc.rev_size = cs // 2
     rs = sc.rev_size
@@ -2009,7 +2271,7 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     for t in title_lines:
         tile, ox, oy = text_tile(t, ft, white, white, sc.glow_col, int(8 * s), 0.55)
         els.append((tile, tx + ox, y + oy))
-        y += int(size * 1.0)
+        y += int(size * cfg.get("title_leading", 1.26))  # đủ chỗ cho dấu tiếng Việt, dòng dưới không đè dòng trên
     if cfg.get("subtitle"):
         fs = font(F["bold"], int(30 * s), 500)
         tile, ox, oy = text_tile(cfg["subtitle"].upper(), fs, white, white, sc.glow_col, int(6 * s), 0.4)
@@ -2028,9 +2290,9 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
         y += int(70 * s)
     sc.text_els = els
     sc.lyr_y = y + int(6 * s)
-    sc.lyr_step = int(50 * s)
+    sc.lyr_step = int(cfg.get("lyric_step", 60) * s)  # 38 px chữ hoa có dấu cần ≥ 58 px mỗi hàng để không đè nhau
     sc.lyr_font = (F["bold"], int(38 * s))
-    sc.lyr_rows = min(cfg.get("lyric_rows", 6.2), (H * 0.95 - sc.lyr_y) / sc.lyr_step - 1)  # số hàng lời tối đa
+    sc.lyr_rows = min(cfg.get("lyric_rows", 6.2), (H * cfg.get("lyric_bottom", 0.86 if sc.eq_style == "brush" else 0.95) - sc.lyr_y) / sc.lyr_step - 1)  # số hàng lời tối đa
     sc.blocks = lyric_schedule(cfg, n_frames / fps + 1) if sc.has_lyrics else []
     sc.line_cache = {}
     sc.lyric_lead = cfg.get("lyric_lead", 0.35)
@@ -2182,6 +2444,9 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     elif sc.atmos == "rain-glass":
         amber_render_back(sc, frame, t, k, b, inten)
         g = sc.accent
+    elif sc.atmos == "ink":
+        ink_render_back(sc, frame, t, k, b, inten, pulse, hi)
+        g = sc.accent
     elif sc.atmos == "rain":  # sương trôi + mưa 2 lớp (gần rơi nhanh, đậm hơn ở đoạn căng)
         fx_ = int((t * 14 * s) % W)
         frame.alpha_composite(sc.fog.crop((fx_, 0, fx_ + W, H)))
@@ -2228,13 +2493,15 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     card = sc.card_full
     drop_u = None
     wipe_p = (1.0, 1.0, 1.0)
-    if intro and sc.intro_reveal in ("scan", "drop", "wipe"):
+    if intro and sc.intro_reveal in ("scan", "drop", "wipe", "paint"):
         cx0, cy0 = W / 2, H / 2
         if t_in < 1.7:  # tia sáng quét từ trên xuống / giọt nước rơi rồi sóng loang làm thẻ hiện ra
             scan_r = ease_io((t_in - 0.2) / 1.4)
             if sc.intro_reveal == "drop":
                 scan_r = min(1.0, max(0.0, (t_in - 0.35) / 1.3))
                 drop_u = t_in / 0.35 if t_in < 0.35 else None
+            elif sc.intro_reveal == "paint":  # nét cọ quét thẻ lên
+                scan_r = min(1.0, max(0.0, (t_in - 0.15) / 1.5))
             elif sc.intro_reveal == "wipe":  # kính mờ hiện ra rồi được lau dần
                 scan_r = ease_io((t_in - 0.3) / 1.35)
                 wipe_p = (scan_r, min(1.0, t_in / 0.3), 1.0)
@@ -2306,19 +2573,25 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
             yaw, pitch = 14 * (1 - u), -7 * (1 - u)
         else:  # tan thành ô pixel / tia quét ngược lên (ngược intro)
             tx_, ty_ = W / 2, H / 2
-            if sc.intro_reveal in ("scan", "drop", "wipe"):
+            if sc.intro_reveal in ("scan", "drop", "wipe", "paint"):
                 scan_r = max(0.0, t_out)
                 wipe_p = (1.0, min(1.0, t_out / 0.45), min(1.0, max(0.0, (t_out - 0.45) / 0.55)))
             else:
                 reveal = max(0.0, t_out)
                 reveal_src = (sc.rev_full, sc.rev_full_pix)
+    flash = 0.0
+    if any(fa <= t < fb for fa, fb in sc.flash_ranges) and not intro and not outro:  # đoạn rap: thẻ nháy theo phách
+        flash = b ** 1.5
+        scale *= 1 + 0.06 * flash
     dxs, dys = shake_xy(t, 5 * s * b * inten * (0.4 if sc.punch else 1.0))
     cx, cy = tx_ + dxs, ty_ + dys
 
-    if sc.atmos == "rain-glass" and reveal is None and scan_r is None:
+    if sc.atmos in ("rain-glass", "ink") and reveal is None and scan_r is None:
         amber_halo(sc, frame, cx, cy, scale, b, inten, min(1.0, 0.3 + eq_a))
     # sóng nhạc sọc hai bên thẻ
-    if eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style == "frame":
+    if eq_a > 0.01 and sc.eq_style == "brush":  # dải cọ ở đáy, không phụ thuộc thẻ
+        brush_eq(sc, frame, bars, k, lay, inten, eq_a)
+    elif eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style == "frame":
         frame_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a)
     elif eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style == "led":
         led_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a)
@@ -2365,6 +2638,8 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
         drop_card(sc, frame, card, cx, cy, scan_r, t)
     elif scan_r is not None and sc.intro_reveal == "wipe":
         wipe_card(sc, frame, card, cx, cy, *wipe_p)
+    elif scan_r is not None and sc.intro_reveal == "paint":
+        paint_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
     elif scan_r is not None:
         scan_card(sc, frame, card, cx, cy, scan_r, t)
     elif reveal is not None:
@@ -2386,6 +2661,16 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
             img, shd = card, sc.shadow
         if abs(yaw) + abs(pitch) < 2:
             frame.alpha_composite(shd, (int(cx - shd.width / 2), int(cy - shd.height / 2)))
+        if flash > 0.03:  # loé trắng + viền sáng màu nhấn theo phách
+            img = img.copy()
+            wl = Image.new("RGBA", img.size, (255, 240, 240, 0))
+            wl.putalpha(img.getchannel("A").point(lambda v: int(v * 0.45 * flash)))
+            img.alpha_composite(wl)
+            rim = Image.new("RGBA", (img.width + int(60 * s), img.height + int(60 * s)), (0, 0, 0, 0))
+            ImageDraw.Draw(rim).rounded_rectangle([int(30 * s), int(30 * s), int(30 * s) + img.width, int(30 * s) + img.height],
+                                                  int(20 * s), outline=sc.accent + (int(255 * flash),), width=max(3, int(8 * s)))
+            rim = rim.filter(ImageFilter.GaussianBlur(10 * s))
+            frame.alpha_composite(rim, (int(cx - rim.width / 2), int(cy - rim.height / 2)))
         img, (ccx, ccy) = tilt(img, yaw, pitch)
         frame.alpha_composite(img, (int(cx - ccx), int(cy - ccy)))
 
@@ -2453,6 +2738,8 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
             p = 1 - abs(k - sw) / half_w
             if sc.transition == "glitch":
                 im = cl_glitch(sc, im, p * p * (3 - 2 * p), k)
+            elif sc.transition == "inkbleed":
+                im = cl_inkbleed(sc, im, p * p * (3 - 2 * p))
             elif sc.transition == "whip":
                 im = cl_whip(sc, im, p * p * (3 - 2 * p), 1 if sc.cl_lay[sw] == 1 else -1)
             elif sc.transition == "ripple":
@@ -3942,6 +4229,8 @@ def build_scene(cfg, W, H, fps, n_frames):
         raise SystemExit(f"Không có kiểu '{style}'. Chọn một trong: {', '.join(STYLES)}")
     sc = STYLES[style][0](cfg, W, H, fps, n_frames)
     fxc = dict(STYLE_FX.get(style, {}))
+    if style == "card-lyrics":  # giao diện có thể tự đặt hậu kỳ riêng
+        fxc.update(CL_THEMES.get(cfg.get("theme", "gold"), {}).get("fx", {}))
     fxc.update(cfg.get("fx", {}))
     build_fx(sc, dict(cfg, fx=fxc), getattr(sc, "accent", (255, 150, 120)))
     return sc

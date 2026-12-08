@@ -26,6 +26,7 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `card-lyrics` + `"theme": "moon-river"` | `examples/preview-card-lyrics-moon-river.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "amber-rain"` | `examples/preview-card-lyrics-amber-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "crimson-rain"` | `examples/preview-card-lyrics-crimson-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "crimson-ink"` | `examples/preview-card-lyrics-crimson-ink.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 | `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
 | `wide-karaoke` + `"theme": "neon-mirror"` | `examples/preview-wide-karaoke-neon-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
@@ -103,9 +104,19 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
   - `"crimson-rain"`: y hệt amber-rain nhưng tông neon đỏ thẫm (nền `crimson-city`: đèn đỏ/hồng, vài đèn trắng ấm
     và xanh lạnh; mưa, sương, đèn xe ánh hồng), màu nhấn `#ff5a66`. Hợp ảnh bìa đèn đỏ. Thêm tông mới: thêm một mục
     vào `RAIN_TONES` + một tên nền `<tông>-city`.
-  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/đường dẫn ảnh), `atmosphere`
-    (`gold`/`rain`/`fireflies`/`rain-glass` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`),
-    `transition` (`warp`/`glitch`/`ripple`/`whip`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`), `punch`, `accent`, `glow`.
+  - `"crimson-ink"`: cùng tông đỏ thẫm của crimson-rain nhưng **bỏ mưa**, đổi hẳn bộ hiệu ứng (người dùng muốn
+    "khác biệt lớn"): nền `ink-wash` (loang màu nước + vân giấy), sương mực trôi ngang, **vệt mực nở** sau thẻ theo
+    phách, bụi mực bay; sóng nhạc `brush` (một dải nét cọ khô nằm ngang sát đáy khung, không ôm quanh thẻ);
+    intro `paint`: các nét cọ đỏ quét qua làm lộ thẻ; outro thẻ tan thành mảng mực có viền màu nhấn; chuyển bố cục
+    `inkbleed` (mực loang từ mép vào). **Không giật ảnh, không tách màu RGB, loé trắng rất nhẹ** (theme tự đặt
+    `"fx": {"rgb_split": 0, "flash": 0.12}`) để lời không bị "nổ"/nhoè. Nháy theo nhạc chỉ trong `flash_ranges`
+    (đoạn rap): thẻ nảy nhẹ + phủ sáng trắng + viền màu nhấn, **không động vào lời**.
+  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/`ink-wash`/đường dẫn ảnh), `atmosphere`
+    (`gold`/`rain`/`fireflies`/`rain-glass`/`ink` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`/`brush`),
+    `transition` (`warp`/`glitch`/`ripple`/`whip`/`inkbleed`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`/`paint`), `punch`, `accent`, `glow`.
+  - `"flash_ranges": [[giây_đầu, giây_cuối], ...]`: đoạn (thường là rap để trống lời) cho thẻ ảnh nháy theo phách.
+  - Chống đè chữ: `title_leading` (mặc định 1.26 × cỡ chữ tên bài), `lyric_step` (mặc định 60 px ở 1080p),
+    `lyric_bottom` (mép dưới vùng lời, mặc định 0.95 H; 0.86 với sóng `brush`).
   - Bài mới dùng card-lyrics thì đổi theme so với bài trước (người dùng không muốn lặp nền/sóng/hiệu ứng).
     Muốn thêm giao diện thì thêm một mục vào `CL_THEMES` trong `make_video.py`.
   - **Thêm kiểu mới, không bỏ/thay kiểu cũ** (người dùng dặn): mỗi giao diện mới là một mục `CL_THEMES`/`WK_THEMES`
@@ -154,6 +165,21 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
 - **Ảnh dọc/vuông** (tỉ lệ < 1.3) tự ghép thành bìa ngang 16:9: nền kéo từ màu mép ảnh, người đặt bên trái
   (cắt phần trên `portrait_crop` 0.6 chiều cao, bớt phông hai bên `portrait_x` [0.12, 0.88], mép hoà mờ),
   tên bài bên phải. `title` là danh sách dòng; dòng `"x"` vẽ chữ viết tay màu nhấn (bài ghép 2 bài).
+
+## Quy tắc cố định (người dùng dặn, áp dụng mọi bài)
+
+1. **Luôn làm nét logo/ảnh bìa** trước khi dựng: ảnh nhỏ (≤ 600 px) phóng bằng Real-ESRGAN rồi trộn LANCZOS
+   (0.7 AI + UnsharpMask(2, 40, 2) với logo rất nhỏ; 0.55 với ảnh thường); ảnh quá lớn thì thu về ~1000 px trước.
+2. **Cần thay đổi gì, chưa chắc gì thì hỏi trước** (lời không nghe rõ, đoạn không hát, đổi kiểu/hiệu ứng lớn).
+   Không bịa lời; đoạn không có trong lời người dùng đưa thì để trống.
+3. **Lời bài hát và tên bài không được đè lên nhau** (kể cả dấu tiếng Việt dòng dưới chạm dòng trên): giữ
+   `title_leading` ≥ 1.26, `lyric_step` ≥ 60; luôn dựng khung xem trước có dòng lời dài 2 dòng + tên bài 2 dòng
+   để soi trước khi render cả bài.
+4. Mỗi bài biến tấu khác bài trước (nền, sóng, hiệu ứng, intro/outro); thêm giao diện mới, không xoá kiểu cũ.
+5. Đoạn rap không có lời: để trống, thẻ thả trôi giữa khung (hoặc nháy theo nhạc bằng `flash_ranges` nếu người
+   dùng muốn); chỉ đoạn có vocal mới chạy chữ.
+6. Hiệu ứng nháy/giật theo nhạc **không được làm nổ/nhoè cả lời**: ưu tiên chỉ tác động lên thẻ ảnh/nền.
+7. Giao file: crf 16, cắt 400 MB, kiểm md5; báo giờ theo giờ Việt Nam.
 
 ## Chung (mọi kiểu)
 
