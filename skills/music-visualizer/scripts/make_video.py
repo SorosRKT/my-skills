@@ -3123,7 +3123,7 @@ def wk_neonline(sc, frame, bars, k, cy, amp, hide_l, hide_r, a):
     xs = np.linspace(0, W, 721, dtype=np.float32)
     half = max(0.0, (hide_r - hide_l) / 2) if hide_r > hide_l else 0.0
     dd = np.clip((np.abs(xs - W / 2) - half) / max(1.0, W / 2 - half), 0, 1)
-    env = np.sin(np.pi * np.clip(dd * 0.94 + 0.06, 0, 1)) ** 0.6
+    env = np.clip(np.sin(np.pi * np.clip(dd * 0.94 + 0.06, 0, 1)), 0, 1) ** 0.6
     top = int(cy - amp * 1.3 - 12 * s)
     hgt = int(amp * 2.6 + 24 * s)
     lay = Image.new("RGBA", (W, hgt), (0, 0, 0, 0))
