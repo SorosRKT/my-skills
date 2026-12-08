@@ -1075,6 +1075,9 @@ CL_THEMES = {
     # ảnh giật theo kick (zoom dồn + tách màu), chuyển cảnh lia máy, intro lau kính mờ hơi nước
     "amber-rain": {"background": "amber-city", "atmosphere": "rain-glass", "eq_style": "frame", "transition": "whip",
                    "intro_reveal": "wipe", "accent": "#ffb15e", "glow": "#ffd6a0", "punch": True},
+    # mưa đỏ thẫm: như amber-rain nhưng tông neon đỏ (hợp ảnh bìa phòng đèn đỏ)
+    "crimson-rain": {"background": "crimson-city", "atmosphere": "rain-glass", "eq_style": "frame", "transition": "whip",
+                     "intro_reveal": "wipe", "accent": "#ff5a66", "glow": "#ffa3aa", "punch": True},
 }
 
 
@@ -1550,23 +1553,36 @@ def cl_ripple(sc, im, p, prog):
     return Image.blend(im, warped, min(1.0, p * 2.5))
 
 
-def amber_city_bg(W, H, seed):
+RAIN_TONES = {  # bảng màu cho nền phố mưa: (trên, giữa, dưới), quầng chân trời, đèn + tỉ lệ, mưa xa, mưa gần, sương, đèn xe
+    "amber": {"grad": ((9, 7, 11), (36, 21, 15), (16, 11, 10)), "haze": (46, 24, 9),
+              "pal": [(255, 146, 52), (255, 188, 104), (255, 224, 180), (70, 196, 205), (255, 70, 58), (255, 120, 40)],
+              "pw": [0.36, 0.2, 0.12, 0.1, 0.08, 0.14], "rain_far": (255, 214, 170), "rain_near": (255, 226, 190),
+              "fog": (170, 120, 80), "beam": (255, 222, 175)},
+    # đỏ thẫm: đèn neon đỏ/hồng, vài đèn trắng ấm và xanh lạnh làm điểm nhấn
+    "crimson": {"grad": ((8, 5, 8), (34, 9, 13), (14, 6, 8)), "haze": (52, 10, 14),
+                "pal": [(255, 52, 64), (255, 96, 110), (255, 170, 160), (255, 220, 205), (90, 150, 255), (200, 30, 60)],
+                "pw": [0.34, 0.2, 0.12, 0.1, 0.08, 0.16], "rain_far": (255, 196, 200), "rain_near": (255, 214, 214),
+                "fog": (160, 60, 70), "beam": (255, 210, 210)},
+}
+
+
+def amber_city_bg(W, H, seed, tone="amber"):
     """Nền phố đêm mưa tông hổ phách: đèn natri nhoè (bokeh có viền sáng), vài đèn xanh/đỏ,
     quầng sáng chân trời, mặt đường ướt phản chiếu thành vệt dọc."""
     rng = np.random.default_rng(seed)
     w, h = W // 2, H // 2
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     v = yy / h
-    top, mid, bot = (np.array(c, np.float32) for c in ((9, 7, 11), (36, 21, 15), (16, 11, 10)))
+    T = RAIN_TONES[tone]
+    top, mid, bot = (np.array(c, np.float32) for c in T["grad"])
     g1 = np.clip(v / 0.62, 0, 1)[..., None]
     g2 = np.clip((v - 0.62) / 0.38, 0, 1)[..., None]
     arr = top + (mid - top) * g1
     arr = arr + (bot - mid) * g2
     haze = np.exp(-((v - 0.6) / 0.12) ** 2) * (0.7 + 0.3 * np.sin(xx / w * 5.3 + 1.2))
-    arr += haze[..., None] * np.array([46, 24, 9], np.float32)
+    arr += haze[..., None] * np.array(T["haze"], np.float32)
     acc = Image.new("RGB", (w, h), (0, 0, 0))
-    pal = [(255, 146, 52), (255, 188, 104), (255, 224, 180), (70, 196, 205), (255, 70, 58), (255, 120, 40)]
-    pw = [0.36, 0.2, 0.12, 0.1, 0.08, 0.14]
+    pal, pw = T["pal"], T["pw"]
     ground = 0.72 * h
     for _ in range(60):
         r = int(rng.uniform(4, 26) * w / 960)
@@ -1602,9 +1618,10 @@ def amber_city_bg(W, H, seed):
 def amber_build(sc, cfg, W, H, s, seed):
     """Lớp phủ cho đêm mưa hổ phách: mưa ấm, sương, giọt đọng, giọt trượt trên kính, đèn xe quét, quầng sau thẻ."""
     rng = np.random.default_rng(seed + 31)
-    sc.rain_far = rain_layer(W, H, 240, seed + 21, s, (25, 60), (22, 60), 1, (255, 214, 170))
-    sc.rain_near = rain_layer(W, H, 80, seed + 22, s, (70, 150), (36, 100), 2, (255, 226, 190))
-    sc.fog = fog_layer(W, H, seed + 23, (170, 120, 80))
+    T = RAIN_TONES[getattr(sc, "tone", "amber")]
+    sc.rain_far = rain_layer(W, H, 240, seed + 21, s, (25, 60), (22, 60), 1, T["rain_far"])
+    sc.rain_near = rain_layer(W, H, 80, seed + 22, s, (70, 150), (36, 100), 2, T["rain_near"])
+    sc.fog = fog_layer(W, H, seed + 23, T["fog"])
     sc.drops = glass_drops(W, H, cfg.get("drops", 200), seed + 24, s)
     # giọt trượt: thân giọt + vệt nước phía trên, trượt kiểu khựng-chạy
     sc.drips = []
@@ -1644,7 +1661,7 @@ def amber_build(sc, cfg, W, H, s, seed):
     yb = np.linspace(0, 1, bh, dtype=np.float32)
     vprof = 0.55 + 0.45 * np.sin(np.pi * yb)
     al = np.clip(prof[None] * vprof[:, None], 0, 1)
-    beam = Image.new("RGBA", (bw, bh), (255, 222, 175, 0))
+    beam = Image.new("RGBA", (bw, bh), T["beam"] + (0,))
     beam.putalpha(Image.fromarray((al * 255).astype(np.uint8), "L"))
     sc.beam = beam.rotate(-16, resample=Image.BICUBIC, expand=True)
     # quầng đèn ấm sau thẻ (đập theo bass)
@@ -1894,8 +1911,9 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     elif bgsrc == "moon-lake":
         bg = moon_lake_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7), moon_xy=tuple(cfg.get("moon_xy", (0.14, 0.17))))
         sc.drift, sc.bg_pulse = 0.22, 0.45  # phong cảnh: trôi rất nhẹ, không nháy cả bầu trời
-    elif bgsrc == "amber-city":
-        bg = amber_city_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
+    elif bgsrc in ("amber-city", "crimson-city"):
+        sc.tone = "crimson" if bgsrc == "crimson-city" else "amber"
+        bg = amber_city_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7), sc.tone)
         sc.drift, sc.bg_pulse = 0.45, 0.8
     elif bgsrc and bgsrc != "marble" and os.path.exists(bgsrc):
         bg = fit_cover(Image.open(bgsrc).convert("RGB"), W + 2 * m, H + 2 * m)

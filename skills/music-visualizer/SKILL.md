@@ -25,6 +25,7 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `card-lyrics` + `"theme": "night-rain"` | `examples/preview-card-lyrics-night-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "moon-river"` | `examples/preview-card-lyrics-moon-river.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "amber-rain"` | `examples/preview-card-lyrics-amber-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "crimson-rain"` | `examples/preview-card-lyrics-crimson-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 | `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
 | `wide-karaoke` + `"theme": "neon-mirror"` | `examples/preview-wide-karaoke-neon-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
@@ -98,7 +99,11 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     nhẹ xuống + tách kênh màu, tắt ở intro/outro; `"punch": false` để tắt); chuyển bố cục **lia máy** (nhoè
     chuyển động ngang); intro **lau kính mờ**: thẻ sau lớp kính hơi nước, vệt lau ngoằn ngoèo làm lộ thẻ;
     outro hơi nước phủ lại rồi tan. Màu nhấn `#ffb15e`. Hợp bài buồn, thất tình, đêm mưa thành phố.
-  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/đường dẫn ảnh), `atmosphere`
+    Người dùng thích kiểu này (chấm 10 điểm); bài sau muốn "style amber rain" thì giữ bộ hiệu ứng, đổi tông theo ảnh bìa.
+  - `"crimson-rain"`: y hệt amber-rain nhưng tông neon đỏ thẫm (nền `crimson-city`: đèn đỏ/hồng, vài đèn trắng ấm
+    và xanh lạnh; mưa, sương, đèn xe ánh hồng), màu nhấn `#ff5a66`. Hợp ảnh bìa đèn đỏ. Thêm tông mới: thêm một mục
+    vào `RAIN_TONES` + một tên nền `<tông>-city`.
+  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/đường dẫn ảnh), `atmosphere`
     (`gold`/`rain`/`fireflies`/`rain-glass` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`),
     `transition` (`warp`/`glitch`/`ripple`/`whip`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`), `punch`, `accent`, `glow`.
   - Bài mới dùng card-lyrics thì đổi theme so với bài trước (người dùng không muốn lặp nền/sóng/hiệu ứng).
@@ -136,6 +141,8 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     sóng **neon soi gương** (hai sợi sóng mang đối xứng qua đường ngang, biên độ theo phổ, 2 vệt dư âm trễ);
     giữ intro mảnh gương ghép + chuyển cảnh vết nứt + lấp lánh góc bìa. Màu nhấn đỏ neon `#ff4d5e` (đổi
     `accent`/`glow`/`lit` theo ảnh bìa). Hợp ảnh bìa tông đỏ/neon, bài buồn có drop mạnh.
+    Người dùng xem bản dựng đầu và chê "không đẹp", đổi sang card-lyrics `amber-rain`/`crimson-rain`; giữ kiểu này
+    làm lựa chọn nhưng đừng đề xuất trước.
   - Gương vỡ phải chân thật, không "nhựa" (người dùng chê bản lưới tam giác đều, mảnh xám phẳng): vết vỡ toả từ
     điểm va chạm (tia + vòng, mảnh nhỏ ở tâm, to ở rìa), mỗi mảnh phản chiếu lệch (dời hình, sáng/tối khác),
     cạnh vát sáng/tối theo hướng đèn, mảnh lật 3D có loé sáng, nhoè chuyển động, trọng lực, mảnh gần ống
