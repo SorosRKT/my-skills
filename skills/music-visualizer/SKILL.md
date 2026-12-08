@@ -27,6 +27,7 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `card-lyrics` + `"theme": "amber-rain"` | `examples/preview-card-lyrics-amber-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "crimson-rain"` | `examples/preview-card-lyrics-crimson-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "crimson-ink"` | `examples/preview-card-lyrics-crimson-ink.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "ember-film"` | `examples/preview-card-lyrics-ember-film.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 | `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
 | `wide-karaoke` + `"theme": "neon-mirror"` | `examples/preview-wide-karaoke-neon-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
@@ -111,12 +112,18 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     `inkbleed` (mực loang từ mép vào). **Không giật ảnh, không tách màu RGB, loé trắng rất nhẹ** (theme tự đặt
     `"fx": {"rgb_split": 0, "flash": 0.12}`) để lời không bị "nổ"/nhoè. Nháy theo nhạc chỉ trong `flash_ranges`
     (đoạn rap): thẻ nảy nhẹ + phủ sáng trắng + viền màu nhấn, **không động vào lời**.
-  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/`ink-wash`/đường dẫn ảnh), `atmosphere`
-    (`gold`/`rain`/`fireflies`/`rain-glass`/`ink` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`/`brush`),
-    `transition` (`warp`/`glitch`/`ripple`/`whip`/`inkbleed`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`/`paint`), `punch`, `accent`, `glow`.
+  - `"ember-film"`: biến tấu từ crimson-ink cho ảnh bìa kiểu phim (Kodak, xanh rêu + đèn lửa cam): nền `ember-film`
+    (xanh rêu đen, góc trên phải ửng lửa, đèn nhoè bokeh cam/xanh, hạt phim); khói ấm trôi + **tàn lửa bay lên**;
+    phách mạnh làm **loé vệt lửa** (light leak) ở mép/góc khung; xước + bụi phim lấm tấm; sóng `dots` (cột chấm tròn
+    hết bề ngang đáy khung, đối xứng, chấm đỉnh rơi chậm); intro `burn`: thẻ **cháy lộ ra** từ góc dưới trái (mép lửa
+    vàng trắng, viền cháy sém); outro thẻ cháy rụi; chuyển bố cục `leak` (dải sáng phim lướt ngang). Không giật, không
+    tách màu. Màu nhấn `#f2a65a`.
+  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/`ink-wash`/`ember-film`/đường dẫn ảnh), `atmosphere`
+    (`gold`/`rain`/`fireflies`/`rain-glass`/`ink`/`ember` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`/`brush`/`dots`),
+    `transition` (`warp`/`glitch`/`ripple`/`whip`/`inkbleed`/`leak`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`/`paint`/`burn`), `punch`, `accent`, `glow`.
   - `"flash_ranges": [[giây_đầu, giây_cuối], ...]`: đoạn (thường là rap để trống lời) cho thẻ ảnh nháy theo phách.
   - Chống đè chữ: `title_leading` (mặc định 1.26 × cỡ chữ tên bài), `lyric_step` (mặc định 60 px ở 1080p),
-    `lyric_bottom` (mép dưới vùng lời, mặc định 0.95 H; 0.86 với sóng `brush`).
+    `lyric_bottom` (mép dưới vùng lời, mặc định 0.95 H; 0.86 với sóng `brush`/`dots`).
   - Bài mới dùng card-lyrics thì đổi theme so với bài trước (người dùng không muốn lặp nền/sóng/hiệu ứng).
     Muốn thêm giao diện thì thêm một mục vào `CL_THEMES` trong `make_video.py`.
   - **Thêm kiểu mới, không bỏ/thay kiểu cũ** (người dùng dặn): mỗi giao diện mới là một mục `CL_THEMES`/`WK_THEMES`
