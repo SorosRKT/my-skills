@@ -27,11 +27,13 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `card-lyrics` + `"theme": "amber-rain"` | `examples/preview-card-lyrics-amber-rain.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 | `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
+| `wide-karaoke` + `"theme": "neon-mirror"` | `examples/preview-wide-karaoke-neon-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
 
 Người dùng có thể gọi theo mô tả: "kiểu Hoa Phận Ái Lưu / nền đỏ có lời" → `red-lyrics`;
 "kiểu bìa giữa / viền mảnh vỡ / sóng hai bên" → `center-card`; "kiểu mashup nền đá / hạt vàng / intro pixel /
 bìa trái lời phải, drop thì bìa ra giữa" → `card-lyrics`; "kiểu karaoke / lá rơi / mùa thu / bìa ngang
-(thumbnail YouTube)" → `wide-karaoke`; "kiểu hồng / gương vỡ / cánh hồng / khói" → `wide-karaoke` + `rose-mirror`; "kiểu sông trăng / đêm mặt nước /
+(thumbnail YouTube)" → `wide-karaoke`; "kiểu hồng / gương vỡ / cánh hồng / khói" → `wide-karaoke` + `rose-mirror`; "gương vỡ nhưng nền khác, không hoa lá /
+đèn sân khấu / tàn lửa / sóng neon" → `wide-karaoke` + `neon-mirror`; "kiểu sông trăng / đêm mặt nước /
 đom đóm / sóng dải lụa / giọt nước" → `card-lyrics` + `moon-river`; "kiểu mưa hổ phách / phố đêm đèn vàng /
 lau kính mờ / sóng khung 4 cạnh / giật ảnh theo nhạc" → `card-lyrics` + `amber-rain`. Chưa rõ thì hỏi, kèm ảnh mẫu.
 
@@ -129,12 +131,17 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     mặt), ánh sao lấp lánh theo âm cao ở góc bìa; sóng vạch đối xứng (giữa bìa khi bố cục giữa, mép dưới khi
     có lời); intro là cảnh gương vỡ tua ngược (mảnh bay về ghép lại, vết nứt mờ rồi lành), outro gương nứt rồi
     vỡ tung; chuyển bố cục bằng vết nứt gương loé sáng + tách màu RGB.
+  - `neon-mirror` (gương vỡ, nền khác, không hoa/lá): ảnh bìa nhoè tối giữ màu gốc + khói mỏng cùng tông màu nhấn,
+    4 luồng **đèn sân khấu** quét qua lại (sáng theo nhạc), **tàn lửa** bay lên lập loè (vài hạt trước bìa);
+    sóng **neon soi gương** (hai sợi sóng mang đối xứng qua đường ngang, biên độ theo phổ, 2 vệt dư âm trễ);
+    giữ intro mảnh gương ghép + chuyển cảnh vết nứt + lấp lánh góc bìa. Màu nhấn đỏ neon `#ff4d5e` (đổi
+    `accent`/`glow`/`lit` theo ảnh bìa). Hợp ảnh bìa tông đỏ/neon, bài buồn có drop mạnh.
   - Gương vỡ phải chân thật, không "nhựa" (người dùng chê bản lưới tam giác đều, mảnh xám phẳng): vết vỡ toả từ
     điểm va chạm (tia + vòng, mảnh nhỏ ở tâm, to ở rìa), mỗi mảnh phản chiếu lệch (dời hình, sáng/tối khác),
     cạnh vát sáng/tối theo hướng đèn, mảnh lật 3D có loé sáng, nhoè chuyển động, trọng lực, mảnh gần ống
     kính to + nhoè, bụi kính lấp lánh, chớp ở điểm va chạm; vết nứt mảnh, mờ (không lưới trắng dày).
-  - Ghi đè từng phần qua config: `background` (`cover-warm`/`smoke`), `falling` (`leaves`/`petals`), `rays`,
-    `sparkle` (`bokeh`/`glints`), `spectrum` (`horizon`/`wave-bars`), `intro_reveal` (`slices`/`shatter`),
+  - Ghi đè từng phần qua config: `background` (`cover-warm`/`smoke`/`cover-dark`), `falling` (`leaves`/`petals`/`embers`), `rays`,
+    `sparkle` (`bokeh`/`glints`/`none`), `spectrum` (`horizon`/`wave-bars`/`neon-line`), `intro_reveal` (`slices`/`shatter`),
     `transition` (`burn`/`crack`), `shine` (`sweep`/`glint`), `accent`, `glow`, `lit`.
   - Bài mới dùng wide-karaoke thì đổi theme so với bài trước; muốn kiểu mới thì thêm mục vào `WK_THEMES`.
 - **Ảnh dọc/vuông** (tỉ lệ < 1.3) tự ghép thành bìa ngang 16:9: nền kéo từ màu mép ảnh, người đặt bên trái
@@ -195,6 +202,10 @@ python3 "$HOME/.claude/skills/music-visualizer/scripts/align_lyrics.py" song.mp3
   bài khác không có trong lời) → báo người dùng. Mốc có thể lệch ~0.5 s; nhờ người dùng xem lại.
 - Bài mashup/remix thường có đoạn rap hoặc câu không nằm trong lời người dùng đưa (máy nghe ra lời lạ, liền mạch).
   Không tự bịa lời: để đoạn đó không có lời (bìa ra giữa) và hỏi người dùng có muốn gửi lời đoạn đó không.
+- Người dùng thường muốn đoạn rap **để trống, bìa thả trôi ra giữa như drop** (chỉ đoạn hát mới chạy chữ): để trống
+  đoạn rap trong LRC (một dòng `[mm:ss.xx]` rỗng ở đầu đoạn) là bố cục tự ra giữa khi khoảng trống ≥ 6 s.
+- Lời dán từ web có thể lẫn **chữ Kirin giả chữ Latin** (`у`, `Ѕ`, `Ϲ`, `а`, `о`…): đổi về chữ Việt chuẩn + NFC
+  trước khi khớp, nếu không font hiện sai và máy so lời lệch.
 - **Khi bảng khớp lộn xộn** (nhiều "chèn câu sót", câu nhảy khổ): thường do lời người dùng đưa có nhiều lần điệp
   khúc hơn bản mix (bản remix cắt bớt), hoặc máy nghe sót đoạn. Đừng tin LRC tự khớp; làm tay:
   1. in đoạn nghe kèm mốc từng từ trong `nghe.json` (mỗi đoạn: `[start, end, text, words]`, word = `[start, end, chữ]`);

@@ -2595,6 +2595,11 @@ WK_THEMES = {
     "rose-mirror": {"background": "smoke", "falling": "petals", "rays": False, "sparkle": "glints",
                     "spectrum": "wave-bars", "intro_reveal": "shatter", "transition": "crack", "shine": "glint",
                     "accent": "#ff8fa8", "glow": "#ff9fb4", "lit": "#ffd9e2"},
+    # gương đỏ neon: ảnh bìa nhoè tối giữ màu + khói đỏ mỏng + đèn sân khấu quét; tàn lửa bay lên (không hoa/lá);
+    # sóng đường neon soi gương có dư âm; vẫn intro mảnh gương ghép + chuyển cảnh vết nứt
+    "neon-mirror": {"background": "cover-dark", "falling": "embers", "rays": False, "sparkle": "none",
+                    "spectrum": "neon-line", "intro_reveal": "shatter", "transition": "crack", "shine": "glint",
+                    "accent": "#ff4d5e", "glow": "#ff6a78", "lit": "#ffd2d7"},
 }
 WK_PETAL_COLORS = [(170, 22, 46), (200, 40, 72), (226, 92, 122), (238, 160, 178), (150, 14, 38), (214, 66, 96)]
 
@@ -3023,6 +3028,148 @@ def wk_wavebars(sc, frame, bars_k, cy, amp, hide_l, hide_r, a):
     frame.alpha_composite(lay, (0, max(0, top)), (0, max(0, -top)))
 
 
+def wk_beam_sprite(W, H, color):
+    """Một luồng đèn sân khấu hình nón (nửa độ phân giải): đỉnh hẹp phía trên, loe dần, mờ về cuối."""
+    bw, bh = int(W * 0.34), int(H * 1.25)
+    yy, xx = np.mgrid[0:bh, 0:bw].astype(np.float32)
+    v = yy / bh
+    half = 0.04 + 0.46 * v
+    d = np.abs(xx / bw - 0.5) / half
+    core = np.exp(-(d / 0.55) ** 2) * (d < 1.4)
+    a = core * (1 - v) ** 1.2 * (0.35 + 0.65 * np.exp(-v * 2))
+    im = Image.new("RGBA", (bw, bh), color + (0,))
+    im.putalpha(Image.fromarray(np.clip(a * 255, 0, 255).astype(np.uint8), "L"))
+    return im.filter(ImageFilter.GaussianBlur(4))
+
+
+def wk_spark_sprites(s, color):
+    """Tàn lửa: chấm sáng nóng ở tâm, quầng màu nhấn; vài cỡ."""
+    out = []
+    for r in (2.0, 3.0, 4.5, 6.5):
+        R = int(r * 4 * s) + 4
+        im = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.ellipse([R - r * 2.6 * s, R - r * 2.6 * s, R + r * 2.6 * s, R + r * 2.6 * s], fill=color + (70,))
+        im = im.filter(ImageFilter.GaussianBlur(r * 1.2 * s))
+        d = ImageDraw.Draw(im)
+        c = r * 0.6 * s
+        d.ellipse([R - c, R - c, R + c, R + c], fill=(255, 236, 220, 255))
+        out.append(im.filter(ImageFilter.GaussianBlur(0.5 * s)))
+    return out
+
+
+def wk_neon_build(sc, cfg, W, H, s, seed):
+    """Đèn sân khấu quét + khói đỏ + tàn lửa bay lên (thay cho hoa/lá rơi)."""
+    rng = np.random.default_rng(seed + 61)
+    acc = sc.accent
+    sc.beam = wk_beam_sprite(W // 2, H // 2, tuple(int(min(255, c * 1.05)) for c in acc))
+    sc.beam_w = wk_beam_sprite(W // 2, H // 2, (255, 200, 205))
+    sc.beams = [{"x": f, "a0": a0, "sw": rng.uniform(10, 18), "per": rng.uniform(8, 14), "ph": rng.uniform(0, 6.3),
+                 "white": i in (1,)} for i, (f, a0) in enumerate(((0.12, 14), (0.38, 4), (0.62, -4), (0.88, -14)))]
+    sc.sparks_spr = wk_spark_sprites(s, acc)
+    sc.sparks = []
+    for i in range(cfg.get("sparks", 70)):
+        front = i % 10 == 9
+        z = rng.uniform(0.9, 1.3) if front else rng.uniform(0.3, 0.9)
+        sc.sparks.append({"x": rng.uniform(0, W), "y": rng.uniform(0, H), "vy": rng.uniform(35, 110) * z * s,
+                          "amp": rng.uniform(10, 60) * s, "f": rng.uniform(0.05, 0.25), "ph": rng.uniform(0, 6.3),
+                          "fl": rng.uniform(1.5, 5), "sz": min(3, int(z * 3.2)) if not front else 3,
+                          "front": front, "z": z})
+
+
+def wk_neon_back(sc, frame, t, k, b, inten, lift):
+    """Luồng đèn quét chậm qua lại, sáng lên theo phách (vẽ ở nửa độ phân giải rồi phóng)."""
+    W, H = sc.W, sc.H
+    lay = Image.new("RGBA", (W // 2, H // 2), (0, 0, 0, 0))
+    for bm in sc.beams:
+        ang = bm["a0"] + bm["sw"] * math.sin(2 * math.pi * t / bm["per"] + bm["ph"])
+        src = sc.beam_w if bm["white"] else sc.beam
+        spr = src.rotate(ang, resample=Image.BILINEAR, expand=True)
+        th_ = math.radians(ang)  # đỉnh nón (giữa mép trên) sau khi xoay quanh tâm
+        px = spr.width / 2 - src.height / 2 * math.sin(th_)
+        py = spr.height / 2 - src.height / 2 * math.cos(th_)
+        ox, oy = int(bm["x"] * W / 2 - px), int(-6 - py)
+        al = (0.35 if bm["white"] else 0.65) * (0.45 + 0.55 * lift)
+        lay.alpha_composite(scale_alpha(spr, min(1.0, al)), (max(0, ox), max(0, oy)), (max(0, -ox), max(0, -oy)))
+    frame.alpha_composite(lay.resize((W, H), Image.BILINEAR))
+
+
+def wk_neon_sparks(sc, frame, t, k, front, hi):
+    W, H = sc.W, sc.H
+    M = int(40 * sc.s)
+    wind = sc.wind[k] * 0.25
+    for sp in sc.sparks:
+        if sp["front"] != front:
+            continue
+        y = H + M - ((sp["y"] + sp["vy"] * t) % (H + 2 * M))
+        x = (sp["x"] + sp["amp"] * math.sin(2 * math.pi * sp["f"] * t + sp["ph"]) + wind * sp["z"]) % (W + 2 * M) - M
+        fl = 0.55 + 0.45 * math.sin(2 * math.pi * sp["fl"] * t + sp["ph"] * 3)
+        life = min(1.0, (H + M - y) / (H * 0.25)) * min(1.0, (y + M) / (H * 0.35))  # mờ khi mới bốc + gần mép trên
+        a = fl * life * (0.6 + 0.4 * min(1.0, hi * 1.2))
+        if a < 0.05:
+            continue
+        spr = sc.sparks_spr[sp["sz"]]
+        px, py = int(x - spr.width / 2), int(y - spr.height / 2)
+        if 0 <= px <= W - spr.width and 0 <= py <= H - spr.height:
+            frame.alpha_composite(scale_alpha(spr, a), (px, py))
+
+
+def wk_neonline(sc, frame, bars, k, cy, amp, hide_l, hide_r, a):
+    """Sóng neon soi gương: hai sợi sóng mang đối xứng qua đường ngang (như bóng phản chiếu), biên độ theo phổ
+    (trầm sát bìa, cao ra mép), sợi chính sáng + 2 vệt dư âm trễ vài khung, khe giữa đổ màu mờ."""
+    W, s = sc.W, sc.s
+    nb = len(bars[k])
+    t = k / sc.fps
+    xs = np.linspace(0, W, 721, dtype=np.float32)
+    half = max(0.0, (hide_r - hide_l) / 2) if hide_r > hide_l else 0.0
+    dd = np.clip((np.abs(xs - W / 2) - half) / max(1.0, W / 2 - half), 0, 1)
+    env = np.sin(np.pi * np.clip(dd * 0.94 + 0.06, 0, 1)) ** 0.6
+    top = int(cy - amp * 1.3 - 12 * s)
+    hgt = int(amp * 2.6 + 24 * s)
+    lay = Image.new("RGBA", (W, hgt), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay)
+    mid = cy - top
+    acc = np.array(sc.accent, np.float32)
+    keep = ~((xs > hide_l) & (xs < hide_r))
+    segs, cur = [], []
+    for i in range(len(xs)):
+        if keep[i]:
+            cur.append(i)
+        elif cur:
+            segs.append(cur)
+            cur = []
+    if cur:
+        segs.append(cur)
+    sgn = np.where(xs < W / 2, -1.0, 1.0)  # sóng chạy từ bìa ra hai mép
+    for lag, al, wd in ((8, 0.22, 1.2), (4, 0.4, 1.5), (0, 1.0, 2.4)):
+        bk = np.asarray(bars[max(0, k - lag)], np.float32) * (1 + 1.2 * np.arange(nb) / nb)
+        v = np.clip(np.interp(dd * (nb - 1), np.arange(nb), bk), 0, 1.2)
+        v = np.convolve(np.pad(v, 6, mode="edge"), np.ones(13) / 13, mode="valid")
+        tt = t - lag / sc.fps
+        u = dd * W / 2 / s
+        car = 0.72 * np.sin(u / 26 - tt * 7) + 0.28 * np.sin(u / 11 - tt * 11 + 1.3)
+        A = (v ** 1.15 * amp + 3 * s) * env
+        y1 = A * car
+        col = tuple(int(c) for c in acc + (255 - acc) * (0.6 if lag == 0 else 0.2))
+        for sg in segs:
+            if len(sg) < 2:
+                continue
+            up = [(float(xs[i]), float(mid - y1[i])) for i in sg]
+            dn = [(float(xs[i]), float(mid + y1[i])) for i in sg]
+            if lag == 0:
+                env_up = [(float(xs[i]), float(mid - A[i])) for i in sg]
+                env_dn = [(float(xs[i]), float(mid + A[i])) for i in sg]
+                dl.polygon(env_up + env_dn[::-1], fill=sc.accent + (int(16 * a),))
+            dl.line(up, fill=col + (int(240 * al * a),), width=max(1, int(wd * s)), joint="curve")
+            dl.line(dn, fill=col + (int(130 * al * a),), width=max(1, int(wd * 0.8 * s)), joint="curve")
+    dl.line([(0, mid), (W, mid)], fill=sc.accent + (int(50 * a),), width=max(1, int(1 * s)))
+    g = lay.resize((W // 4, max(1, hgt // 4)), Image.BILINEAR).filter(ImageFilter.GaussianBlur(3))
+    gl = Image.new("RGBA", g.size, sc.accent + (0,))
+    gl.putalpha(g.getchannel("A").point(lambda q: min(255, q * 3)))
+    frame.alpha_composite(gl.resize(lay.size, Image.BILINEAR), (0, max(0, top)), (0, max(0, -top)))
+    frame.alpha_composite(lay, (0, max(0, top)), (0, max(0, -top)))
+
+
 def build_widekaraoke_scene(cfg, W, H, fps, n_frames):
     F = cfg["fonts"]
     s = W / 1920
@@ -3051,6 +3198,14 @@ def build_widekaraoke_scene(cfg, W, H, fps, n_frames):
         arr = np.repeat(arr, W + 2 * m, axis=1)
         sc.smoke = [wk_smoke(W + 2 * m, H + 2 * m, seed + 31, (120, 24, 52), (150, 92, 132)),
                     wk_smoke(W + 2 * m, H + 2 * m, seed + 32, (90, 20, 44), (190, 120, 150))]
+    elif th["background"] == "cover-dark":  # ảnh bìa nhoè tối, giữ màu gốc + khói mỏng cùng tông màu nhấn
+        bg = bg.resize((bg.width // 4, bg.height // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(12 * s))
+        bg = bg.resize((W + 2 * m, H + 2 * m), Image.BICUBIC)
+        arr = np.asarray(bg, np.float32) * cfg.get("background_dim", 0.4)
+        a_ = np.array(accent, np.float32)
+        sc.smoke = [wk_smoke(W + 2 * m, H + 2 * m, seed + 31, tuple(int(c * 0.45) for c in a_), tuple(int(c * 0.7) for c in a_)),
+                    wk_smoke(W + 2 * m, H + 2 * m, seed + 32, tuple(int(c * 0.3) for c in a_), (170, 120, 125))]
+        sc.smoke_a = 0.45
     else:
         bg = bg.resize((bg.width // 4, bg.height // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(9 * s))
         bg = bg.resize((W + 2 * m, H + 2 * m), Image.BICUBIC)
@@ -3064,6 +3219,8 @@ def build_widekaraoke_scene(cfg, W, H, fps, n_frames):
         sc.rays = [wk_rays(W, H, seed + i, (255, 214, 150)) for i in range(2)]
     if th["sparkle"] == "bokeh":
         sc.bokeh = wk_bokeh(W, H, cfg.get("bokeh", 34), seed + 3, s)
+    elif th["sparkle"] == "none":
+        sc.star = wk_star(int(46 * s), (255, 225, 235))
     else:  # ánh lấp lánh nhấp nháy rải rác
         rg = np.random.default_rng(seed + 4)
         sc.star = wk_star(int(46 * s), (255, 225, 235))
@@ -3072,7 +3229,9 @@ def build_widekaraoke_scene(cfg, W, H, fps, n_frames):
     # lá rơi: 70% sau bìa (nhỏ, nét), 30% trước bìa (to, nhoè như ở gần ống kính)
     rng = np.random.default_rng(seed + 5)
     sc.leaves = []
-    for i in range(cfg.get("leaves", 26)):
+    if th["falling"] == "embers":
+        wk_neon_build(sc, cfg, W, H, s, seed)
+    for i in range(0 if th["falling"] == "embers" else cfg.get("leaves", 26)):
         front = i % 10 >= (9 if th["falling"] == "petals" else 7)  # cánh hoa trước bìa ít hơn để không che mặt
         z = rng.uniform(0.85, 1.25) if front else rng.uniform(0.35, 0.8)
         L = max(12, int(rng.uniform(48, 80) * z * s * (1.5 if front else 1)))
@@ -3371,7 +3530,10 @@ def render_widekaraoke_frame(sc, k, bars, env, pulse):
             sg = 1 if i == 0 else -1
             ox2 = int(m + sg * m * 0.95 * math.sin(2 * math.pi * t / (41 + 12 * i) + i))
             oy2 = int(m + m * 0.8 * math.cos(2 * math.pi * t / (57 - 9 * i) + 2 * i))
-            frame.alpha_composite(scale_alpha(sm.crop((ox2, oy2, ox2 + W, oy2 + H)), min(1.0, 0.55 + 0.45 * lift)))
+            frame.alpha_composite(scale_alpha(sm.crop((ox2, oy2, ox2 + W, oy2 + H)),
+                                              min(1.0, (0.55 + 0.45 * lift) * getattr(sc, "smoke_a", 1.0))))
+    if hasattr(sc, "beams"):  # đèn sân khấu quét
+        wk_neon_back(sc, frame, t, k, b, inten, lift)
     if hasattr(sc, "rays"):  # tia nắng: 2 lớp thay nhau, sáng theo trầm
         ra = 0.25 + 0.2 * math.sin(2 * math.pi * t / 23)
         rb = 0.5 - ra
@@ -3412,6 +3574,8 @@ def render_widekaraoke_frame(sc, k, bars, env, pulse):
                                   source=(max(0, -px), max(0, -py)))
 
     draw_leaves(False)
+    if hasattr(sc, "sparks"):
+        wk_neon_sparks(sc, frame, t, k, False, hi)
 
     # vị trí / cỡ bìa theo mm
     cw = sc.cw_c + (sc.cw_w - sc.cw_c) * mm
@@ -3434,6 +3598,10 @@ def render_widekaraoke_frame(sc, k, bars, env, pulse):
             yc = cy * (1 - mm) + (H - 70 * s) * mm
             amp2 = (120 * s * (1 - mm) + 48 * s * mm) * (0.6 + 0.4 * inten)
             wk_wavebars(sc, frame, bars[k], yc, amp2, hl - 14 * s, hr + 14 * s, sp_a)
+        elif sc.th["spectrum"] == "neon-line":
+            yc = cy * (1 - mm) + (H - 70 * s) * mm
+            amp2 = (130 * s * (1 - mm) + 50 * s * mm) * (0.6 + 0.4 * inten)
+            wk_neonline(sc, frame, bars, k, yc, amp2, hl - 14 * s, hr + 14 * s, sp_a)
         else:
             wk_spectrum(sc, frame, bars[k], y_h, amp, hl, hr, sp_a, 1 - mm)
     if mm > 0.01:
@@ -3579,6 +3747,8 @@ def render_widekaraoke_frame(sc, k, bars, env, pulse):
                 frame.alpha_composite(tile, (int(W / 2 - tile.width / 2), int(y - tile.height / 2)))
 
     draw_leaves(True)
+    if hasattr(sc, "sparks"):
+        wk_neon_sparks(sc, frame, t, k, True, hi)
     im = frame.convert("RGB")
     # chuyển cảnh quanh mốc đổi bố cục
     if sw > k0 and since < 0.9 and not intro:
