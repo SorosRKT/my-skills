@@ -34,3 +34,4 @@ Tạo thư mục `skills/<tên>/` có `SKILL.md`, commit, push.
 |---|---|
 | `web-clone` | [Jane-xiaoer/claude-skill-web-clone](https://github.com/Jane-xiaoer/claude-skill-web-clone) (MIT), đã sửa đường dẫn cho máy bất kỳ |
 | `music-visualizer` | Tự viết: dựng video nhạc kiểu lyric/visualizer (ffmpeg + Pillow) |
+| `horror-story-video` | Tự viết: video truyện ma hoạt hình 2D tiếng Việt, vẽ bằng code (pycairo + Edge TTS + ffmpeg) |
