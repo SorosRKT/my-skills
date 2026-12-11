@@ -31,6 +31,7 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `card-lyrics` + `"theme": "starlight"` | `examples/preview-card-lyrics-starlight.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "mono-blinds"` | `examples/preview-card-lyrics-mono-blinds.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "mono-smoke"` | `examples/preview-card-lyrics-mono-smoke.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "sequin-night"` | `examples/preview-card-lyrics-sequin-night.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "steel-light"` | `examples/preview-card-lyrics-steel-light.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 | `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
@@ -143,12 +144,17 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     intro `blinds`, chuyển cảnh `flicker`. Sóng gắn thẻ khác: `contour` (viền gợn ôm thẻ + 2 viền dư âm),
     `rings` (9 vòng vuông đồng tâm, nhịp trống lan từ mép thẻ ra như gợn nước). Nền `mono-moon`
     + atmosphere `moonsky` (trăng tròn, mây bạc trôi) là phương án nền khác.
+  - `"sequin-night"` (ảnh bìa tông xanh bạc, áo kim sa; ballad buồn): nền `sequin-night` (xanh than đậm, vân hoa
+    mờ ánh xanh như vải kim sa, hàng nghìn điểm lấp lánh bạc xanh; làm mềm + tối), atmosphere `stars` (sao nhấp nháy,
+    sao băng, mây đêm); sóng `swarm` (**~170 đốm đom đóm vàng bay vòng quanh thẻ**, mỗi đốm tốc độ riêng, khoảng cách
+    tới mép thẻ bung ra theo phổ ở vị trí đó, lấp lánh, vệt đuôi ngắn); intro `focus` (thẻ hiện từ nhoè sâu rồi lấy
+    nét, outro nhoè dần rồi tan); chuyển cảnh `defocus` (cả khung nhoè rồi rõ lại). Màu nhấn `#8fd3e8`.
   - Khi đổi nền/sóng: dựng 2–3 kiểu bằng ảnh thật (preview_frame ở đoạn điệp khúc), gửi người dùng chọn.
   - Nền thử khác: `silk-night` + atmosphere `silk` (dải lụa sáng uốn lượn), hoặc ảnh bìa phóng mờ + `silk`.
     Khi chưa chắc nền nào hợp: dựng 2–3 khung thử bằng ảnh thật, gửi người dùng chọn (họ chọn nhanh, hợp ý hơn).
-  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/`ink-wash`/`ember-film`/`star-night`/`silk-night`/`noir-grunge`/`mono-wall`/`mono-smoke`/`mono-moon`/đường dẫn ảnh), `atmosphere`
-    (`gold`/`rain`/`fireflies`/`rain-glass`/`ink`/`ember`/`stars`/`silk`/`noir`/`blinds`/`smoke`/`moonsky` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`/`brush`/`dots`/`scope`/`ridge`/`contour`/`rays`/`rings`),
-    `transition` (`warp`/`glitch`/`ripple`/`whip`/`inkbleed`/`leak`/`flare`/`flicker`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`/`paint`/`burn`/`spot`/`blinds`), `punch`, `accent`, `glow`.
+  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/`ink-wash`/`ember-film`/`star-night`/`silk-night`/`noir-grunge`/`mono-wall`/`mono-smoke`/`mono-moon`/`sequin-night`/đường dẫn ảnh), `atmosphere`
+    (`gold`/`rain`/`fireflies`/`rain-glass`/`ink`/`ember`/`stars`/`silk`/`noir`/`blinds`/`smoke`/`moonsky` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`/`brush`/`dots`/`scope`/`ridge`/`contour`/`rays`/`rings`/`swarm`),
+    `transition` (`warp`/`glitch`/`ripple`/`whip`/`inkbleed`/`leak`/`flare`/`flicker`/`defocus`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`/`paint`/`burn`/`spot`/`blinds`/`focus`), `punch`, `accent`, `glow`.
   - `"flash_ranges": [[giây_đầu, giây_cuối], ...]`: đoạn (thường là rap để trống lời) cho thẻ ảnh nháy theo phách.
   - Chống đè chữ: `title_leading` (mặc định 1.26 × cỡ chữ tên bài), `lyric_step` (mặc định 60 px ở 1080p),
     `lyric_bottom` (mép dưới vùng lời, mặc định 0.95 H; 0.86 với sóng `brush`/`dots`/`scope`).
