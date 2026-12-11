@@ -26,11 +26,25 @@ Repo phải để Public thì script cloud mới tải được.
 
 ## Thêm skill
 
-Tạo thư mục `skills/<tên>/` có `SKILL.md`, commit, push.
+Tạo thư mục `skills/<nhóm>/<tên>/` có `SKILL.md` (nhóm: `nhac/`, `phim/`, `web/`), commit, push.
+Khi cài, mọi skill vẫn nằm phẳng ở `~/.claude/skills/<tên>/`.
 
 ## Danh sách
+
+### Làm nhạc (`skills/nhac/`)
+
+| Skill | Nguồn |
+|---|---|
+| `music-visualizer` | Tự viết: dựng video nhạc kiểu lyric/visualizer (ffmpeg + Pillow) |
+
+### Làm phim (`skills/phim/`)
+
+| Skill | Nguồn |
+|---|---|
+| `horror-story-video` | Tự viết: video truyện ma hoạt hình 2D tiếng Việt, vẽ bằng code (pycairo + Edge TTS + ffmpeg) |
+
+### Web (`skills/web/`)
 
 | Skill | Nguồn |
 |---|---|
 | `web-clone` | [Jane-xiaoer/claude-skill-web-clone](https://github.com/Jane-xiaoer/claude-skill-web-clone) (MIT), đã sửa đường dẫn cho máy bất kỳ |
-| `music-visualizer` | Tự viết: dựng video nhạc kiểu lyric/visualizer (ffmpeg + Pillow) |
