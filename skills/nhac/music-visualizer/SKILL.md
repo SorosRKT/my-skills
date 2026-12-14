@@ -32,6 +32,10 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `card-lyrics` + `"theme": "mono-blinds"` | `examples/preview-card-lyrics-mono-blinds.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "mono-smoke"` | `examples/preview-card-lyrics-mono-smoke.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "sequin-night"` | `examples/preview-card-lyrics-sequin-night.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "caustic-sea"` | `examples/preview-card-lyrics-caustic-sea.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "gold-curtain"` | `examples/preview-card-lyrics-gold-curtain.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "piano-stage"` | `examples/preview-card-lyrics-piano-stage.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "ember-noir"` | `examples/preview-card-lyrics-ember-noir.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "steel-light"` | `examples/preview-card-lyrics-steel-light.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 | `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
@@ -149,12 +153,31 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     sao băng, mây đêm); sóng `swarm` (**~170 đốm đom đóm vàng bay vòng quanh thẻ**, mỗi đốm tốc độ riêng, khoảng cách
     tới mép thẻ bung ra theo phổ ở vị trí đó, lấp lánh, vệt đuôi ngắn); intro `focus` (thẻ hiện từ nhoè sâu rồi lấy
     nét, outro nhoè dần rồi tan); chuyển cảnh `defocus` (cả khung nhoè rồi rõ lại). Màu nhấn `#8fd3e8`.
+  - `"caustic-sea"` (ảnh bìa xanh pastel): nền `caustic-sea` (ánh sáng đáy nước lăn tăn), atmosphere `underwater`
+    (vân sáng đáy nước chảy, loé + giật theo phách, tia nắng xiên, hạt nổi lên); sóng `pearls` (**chuỗi ngọc trai ôm
+    thẻ xoay chậm, phồng + bật ra theo kick, mỗi kick một vòng gợn lan ra từ mép thẻ**); intro `surface` (thẻ trồi
+    lên mặt nước, outro chìm xuống); chuyển cảnh `liquid` (cả khung gợn như mặt nước).
+  - `"gold-curtain"` (ảnh bìa vàng ấm): nền `sheer-curtain` (rèm voan ngược sáng), atmosphere `sheer` (nếp rèm lay,
+    nắng sau rèm bừng theo phách, bụi vàng); sóng `glitter` (vành kim tuyến xoay quanh thẻ, sao 4 cánh nhấp nháy, kick
+    bung ra); intro `curtain` (rèm kéo mở từ giữa, mép lấp lánh; outro khép lại); chuyển cảnh `glint` (dải nắng chéo).
+  - `"piano-stage"` (ảnh bìa xanh đêm, đàn piano; ballad): nền `stage-spot` (sân khấu tối, vũng đèn), atmosphere
+    `spotlight` (nón đèn rọi lắc nhẹ, bụi trong nón, bừng ở phách mạnh); sóng `notes` (**nốt nhạc bay ra từ mép thẻ rồi
+    trôi lên**, vành chấm sáng mảnh); intro `stagelight` (đèn bật chớp, thẻ sáng dần; outro tắt đèn); chuyển cảnh
+    `dimout` (tắt đèn sân khấu rồi sáng lại).
+  - `"ember-noir"` (ảnh bìa đỏ tối, noir): nền `red-smoke` (khói đỏ rượu, **giữ yên, không bừng theo nhạc**),
+    atmosphere `smokedrift` (2 lớp khói trôi đều, bụi tàn lửa li ti); sóng `embers` (**tàn lửa cam bắn ra từ mép thẻ,
+    kéo vệt, bay lên tắt dần**, viền than hồng); `"punch_text": false` (**chỉ thẻ ảnh giật theo kick, cột tên bài + lời
+    đứng yên**); intro `ignite` (vòng cháy lan từ tâm làm thẻ hiện ra; outro thu về); chuyển cảnh `smolder` (khói đỏ
+    cuộn ngang). Sóng thử khác cùng tông: `slats` (thanh sáng nan rèm từ 2 cạnh), `heartbeat` (đường điện tim quanh thẻ).
+  - Sóng gắn thẻ khác có sẵn: `bubbles`, `mirror`, `veil`, `chandelier`, `capsule`, `bokeh`, `flare`, `keys`, `tears`.
+  - `"bounce"` (mặc định 1.0; các theme trên dùng 2.4): độ nảy thẻ theo nhạc. Người dùng thích nảy mạnh, có
+    animation rõ; khi duyệt sóng gửi clip 6 giây (`start`/`duration`, `"intro_anim": false`) thay vì ảnh tĩnh.
   - Khi đổi nền/sóng: dựng 2–3 kiểu bằng ảnh thật (preview_frame ở đoạn điệp khúc), gửi người dùng chọn.
   - Nền thử khác: `silk-night` + atmosphere `silk` (dải lụa sáng uốn lượn), hoặc ảnh bìa phóng mờ + `silk`.
     Khi chưa chắc nền nào hợp: dựng 2–3 khung thử bằng ảnh thật, gửi người dùng chọn (họ chọn nhanh, hợp ý hơn).
-  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/`ink-wash`/`ember-film`/`star-night`/`silk-night`/`noir-grunge`/`mono-wall`/`mono-smoke`/`mono-moon`/`sequin-night`/đường dẫn ảnh), `atmosphere`
-    (`gold`/`rain`/`fireflies`/`rain-glass`/`ink`/`ember`/`stars`/`silk`/`noir`/`blinds`/`smoke`/`moonsky` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`/`brush`/`dots`/`scope`/`ridge`/`contour`/`rays`/`rings`/`swarm`),
-    `transition` (`warp`/`glitch`/`ripple`/`whip`/`inkbleed`/`leak`/`flare`/`flicker`/`defocus`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`/`paint`/`burn`/`spot`/`blinds`/`focus`), `punch`, `accent`, `glow`.
+  - Ghép tự do từng phần: `background` (`marble`/`night-rain`/`moon-lake`/`amber-city`/`crimson-city`/`ink-wash`/`ember-film`/`star-night`/`silk-night`/`noir-grunge`/`mono-wall`/`mono-smoke`/`mono-moon`/`sequin-night`/`caustic-sea`/`sheer-curtain`/`stage-spot`/`red-smoke`/đường dẫn ảnh), `atmosphere`
+    (`gold`/`rain`/`fireflies`/`rain-glass`/`ink`/`ember`/`stars`/`silk`/`noir`/`blinds`/`smoke`/`moonsky`/`underwater`/`sheer`/`spotlight`/`smokedrift` — `fireflies` cần nền `moon-lake`), `eq_style` (`hatch`/`led`/`ribbon`/`frame`/`brush`/`dots`/`scope`/`ridge`/`contour`/`rays`/`rings`/`swarm`/`pearls`/`glitter`/`notes`/`embers`/…),
+    `transition` (`warp`/`glitch`/`ripple`/`whip`/`inkbleed`/`leak`/`flare`/`flicker`/`defocus`/`liquid`/`glint`/`dimout`/`smolder`), `intro_reveal` (`pixel`/`scan`/`drop`/`wipe`/`paint`/`burn`/`spot`/`blinds`/`focus`/`surface`/`curtain`/`stagelight`/`ignite`), `punch`, `punch_text`, `bounce`, `accent`, `glow`.
   - `"flash_ranges": [[giây_đầu, giây_cuối], ...]`: đoạn (thường là rap để trống lời) cho thẻ ảnh nháy theo phách.
   - Chống đè chữ: `title_leading` (mặc định 1.26 × cỡ chữ tên bài), `lyric_step` (mặc định 60 px ở 1080p),
     `lyric_bottom` (mép dưới vùng lời, mặc định 0.95 H; 0.86 với sóng `brush`/`dots`/`scope`).
@@ -298,6 +321,11 @@ python3 "$HOME/.claude/skills/music-visualizer/scripts/align_lyrics.py" song.mp3
     giữa → lời) xong trước câu đầu ~2 s; tiêu đề/logo hiện nhanh (so le 0.08 s), mỗi câu mờ-vào 0.35 s.
   - wide-karaoke: câu kế hiện mờ từ 2.5 s trước, lên giữa sớm `lyric_lead` giây, tô sáng bắt đầu đúng lúc hát.
   - Trước khi gửi, chụp khung ở mốc câu đầu tiên sau intro và sau mỗi đoạn drop: lời phải đã hiện đủ.
+  - **Không lấy luôn kết quả một lần nghe** (người dùng bắt lỗi "ca sĩ hát trước lời vào sau"): nghe lại cả bài bằng
+    cửa sổ chồng nhau (28 s, bước 18 s, prompt = toàn bộ lời) trên file giọng tách, mỗi câu lấy mốc **sớm nhất** giữa
+    các lần nghe (trừ chữ đầu bị kéo dài bất thường: đối chiếu bản đồ năng lượng giọng), card-lyrics dùng
+    `"lyric_lead": 0.5`. Chia câu đúng như lời người dùng gửi (câu ngắn). Bỏ câu ảo kiểu "hãy đăng ký kênh…",
+    "cảm ơn mọi người" ở đoạn chỉ có tiếng chặt.
 - **Tô chữ karaoke phải chạy kịp giọng** (người dùng góp ý: tô đều cả câu thì lệch giọng). Dùng LRC có mốc
   từng chữ (`[mm:ss.xx]<mm:ss.xx>chữ <mm:ss.xx>chữ ... <mm:ss.xx>`; mốc không có chữ = chữ trước dừng ở đó):
   ```bash

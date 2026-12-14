@@ -1111,6 +1111,26 @@ CL_THEMES = {
     # mạnh; sóng viền gợn ôm sát thẻ có 2 viền dư âm; intro/outro lá rèm lật; chuyển cảnh chớp phim chiếu
     # xanh đêm kim sa (người dùng chọn cho bài "Bữa Tối Một Mình", ảnh bìa áo kim sa xanh bạc): nền lấp lánh, sao nhấp
     # nháy + sao băng; sóng đom đóm bay quanh thẻ; intro/outro lấy nét / lệch nét
+    # đáy nước xanh (bài "Khó Gần Dễ Xa", ảnh bìa xanh pastel): ánh sáng đáy nước lăn tăn, loé ở phách mạnh, tia nắng
+    # xuyên nước lay nhẹ, hạt nổi lên; intro/outro trồi lên / chìm xuống mặt nước; chuyển cảnh gợn nước
+    # khói đỏ tàn lửa (bài "Nếu Không Thể Đến Với Nhau", ảnh bìa đỏ tối, vest đen): nền khói đỏ rượu giữ yên, khói
+    # trôi đều; tàn lửa bắn từ mép thẻ; chỉ thẻ giật theo kick, cột tên bài + lời đứng yên; intro/outro bén lửa từ tâm
+    # sân khấu piano (bài "Tự Lau Nước Mắt", ảnh bìa xanh đêm, cây đàn): đèn rọi, bụi trong nón đèn; nốt nhạc bay quanh
+    # thẻ; intro/outro bật/tắt đèn; chuyển cảnh tắt đèn sân khấu
+    # rèm voan kim tuyến (bài "Vô Ý Nhưng Thật Lòng", ảnh bìa vàng ấm): rèm voan ngược sáng lay nhẹ, bụi vàng; vành
+    # kim tuyến xoay quanh thẻ; intro/outro rèm kéo mở/khép; chuyển cảnh vệt nắng chéo
+    "ember-noir": {"background": "red-smoke", "atmosphere": "smokedrift", "eq_style": "embers", "transition": "smolder",
+                   "intro_reveal": "ignite", "accent": "#ff8a5c", "glow": "#ffd2b8", "punch": True, "punch_text": False,
+                   "bounce": 2.4, "fx": {"rgb_split": 0, "flash": 0.0}},
+    "piano-stage": {"background": "stage-spot", "atmosphere": "spotlight", "eq_style": "notes", "transition": "dimout",
+                    "intro_reveal": "stagelight", "accent": "#8fbfff", "glow": "#d6e6ff", "punch": True, "bounce": 2.4,
+                    "fx": {"rgb_split": 0, "flash": 0.12}},
+    "gold-curtain": {"background": "sheer-curtain", "atmosphere": "sheer", "eq_style": "glitter", "transition": "glint",
+                     "intro_reveal": "curtain", "accent": "#f2c27a", "glow": "#ffe2b0", "punch": True, "bounce": 2.4,
+                     "fx": {"rgb_split": 0, "flash": 0.15}},
+    "caustic-sea": {"background": "caustic-sea", "atmosphere": "underwater", "eq_style": "pearls", "transition": "liquid",
+                    "intro_reveal": "surface", "accent": "#8fd8ee", "glow": "#dff6ff", "punch": True, "bounce": 2.4,
+                    "fx": {"rgb_split": 0, "flash": 0.15}},
     "sequin-night": {"background": "sequin-night", "atmosphere": "stars", "eq_style": "swarm", "transition": "defocus",
                      "intro_reveal": "focus", "accent": "#8fd3e8", "glow": "#d6f3ff", "punch": False,
                      "fx": {"rgb_split": 0, "flash": 0.15}},
@@ -3299,6 +3319,1089 @@ def cl_defocus(sc, im, p):
     return Image.blend(out, warm, 0.06 * p)
 
 
+def _eq_vals(bars, k, nb, pos, lagk=0):
+    bk = np.asarray(bars[max(0, k - lagk)], np.float32) * (1 + 0.9 * np.arange(nb) / nb)
+    return np.clip(np.interp(pos * (nb - 1), np.arange(nb), bk), 0, 1.2)
+
+
+def _tint_glow(frame, lay_, x, y, col, gain=2.2, blur=2.5):
+    g = lay_.resize((max(1, lay_.width // 4), max(1, lay_.height // 4)), Image.BILINEAR).filter(ImageFilter.GaussianBlur(blur))
+    gl = Image.new("RGBA", g.size, col + (0,))
+    gl.putalpha(g.getchannel("A").point(lambda q: min(255, int(q * gain))))
+    frame.alpha_composite(gl.resize(lay_.size, Image.BILINEAR), (x, y))
+    frame.alpha_composite(lay_, (x, y))
+
+
+def bubbles_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng bong bóng: bong bóng nước liên tục sinh ra ở mép thẻ, trôi ra ngoài rồi nổi lên, lắc nhẹ; cỡ bong bóng theo
+    phổ ở vị trí sinh ra lúc đó (nhạc mạnh → bong bóng to, nhiều), viền sáng + chấm phản quang, vỡ tan khi hết đời."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    if not hasattr(sc, "bub"):
+        rng = np.random.default_rng(21)
+        n = 140
+        sc.bub = {"th": rng.uniform(0, 2 * math.pi, n), "P": rng.uniform(2.2, 4.0, n), "ph": rng.uniform(0, 4, n),
+                  "wob": rng.uniform(0, 6.3, n), "out": rng.uniform(10, 26, n)}
+    B = sc.bub
+    half = sc.cs * scale / 2 + 6 * s
+    R = int(half + 260 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    pw = 2 / 12.0
+    for i in range(len(B["th"])):
+        age = (t + B["ph"][i]) % B["P"][i]
+        u = age / B["P"][i]
+        k0 = max(0, k - int(age * sc.fps))
+        th = B["th"][i]
+        c, si = math.cos(th), math.sin(th)
+        ex, ey = math.copysign(abs(c) ** pw, c), math.copysign(abs(si) ** pw, si)
+        pos = abs(((th / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+        v = float(_eq_vals(bars, k0, nb, np.array([pos]))[0])
+        if v < 0.12:
+            continue
+        r = (3 + v ** 1.3 * (16 if lay == 1 else 12)) * s * (0.6 + 0.4 * min(1, u * 4))
+        d = half + B["out"][i] * s * age
+        x = R + ex * d + 6 * s * math.sin(t * 3 + B["wob"][i])
+        y = R + ey * d - (age ** 1.4) * 38 * s
+        a = eq_a * min(1, u * 6) * (1 - u) ** 0.7 * (0.5 + 0.5 * min(1, v))
+        if a < 0.03:
+            continue
+        dl.ellipse([x - r, y - r, x + r, y + r], fill=(160, 225, 245, int(40 * a)), outline=(215, 245, 255, int(230 * a)),
+                   width=max(1, int(1.4 * s)))
+        hr = max(1.0, r * 0.28)
+        dl.ellipse([x - r * 0.45 - hr, y - r * 0.45 - hr, x - r * 0.45 + hr, y - r * 0.45 + hr], fill=(255, 255, 255, int(220 * a)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (120, 210, 240), 1.6)
+
+
+def _kicks(sc):
+    """Mốc kick (đỉnh phách) cách nhau ≥ 0.25 s, dùng cho vòng gợn nước."""
+    if hasattr(sc, "kicks"):
+        return sc.kicks
+    p = sc.pulse_arr
+    out, last = [], -10 ** 9
+    for k in range(1, len(p)):
+        if p[k] >= 0.99 and p[k - 1] < 0.99 and k - last > 0.25 * sc.fps:
+            out.append(k)
+            last = k
+    sc.kicks = np.array(out)
+    return sc.kicks
+
+
+def pearls_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng chuỗi ngọc: 64 hạt ngọc trai quanh mép thẻ, chuỗi xoay chậm; mỗi hạt phồng theo phổ ở vị trí của nó
+    (trầm ở đáy, cao ở đỉnh), cả chuỗi bật ra ngoài theo kick; mỗi kick toả một vòng gợn nước từ mép thẻ lan ra."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    N = 64
+    th = np.linspace(0, 2 * math.pi, N, endpoint=False) + math.pi / N + t * 0.12
+    c, si = np.cos(th), np.sin(th)
+    pw = 2 / 12.0
+    ex, ey = np.sign(c) * np.abs(c) ** pw, np.sign(si) * np.abs(si) ** pw
+    pos = np.abs(((th / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.85 * _eq_vals(bars, k, nb, pos) + 0.15 * _eq_vals(bars, k, nb, pos, 1)
+    half = sc.cs * scale / 2 + 22 * s
+    R = int(half + 150 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    # vòng gợn nước theo kick: viền bo tròn lan ra, mờ dần
+    ks = _kicks(sc)
+    for k0 in ks[(ks <= k) & (ks > k - 1.1 * sc.fps)]:
+        u = (k - k0) / (1.1 * sc.fps)
+        g = half + (8 + 120 * (1 - (1 - u) ** 2.2)) * s
+        a = int(150 * (1 - u) ** 1.6 * eq_a * (0.5 + 0.5 * inten))
+        wd = max(1, int((4 - 2.5 * u) * s))
+        dl.rounded_rectangle([R - g, R - g, R + g, R + g], radius=int(30 * s + (g - half) * 0.8), outline=(200, 240, 255, a), width=wd)
+    push = (6 + 16 * b * inten) * s
+    for i in range(N):
+        r = (2.6 + v[i] ** 1.1 * (25 if lay == 1 else 19) * (0.5 + 0.5 * inten) + 4 * b * inten) * s
+        d = half + r * 0.6 + push * (0.4 + v[i])
+        x, y = R + ex[i] * d, R + ey[i] * d
+        a = eq_a
+        dl.ellipse([x - r, y - r, x + r, y + r], fill=(150, 205, 225, int(205 * a)))
+        dl.ellipse([x - r * 0.8, y - r * 0.8, x + r * 0.6, y + r * 0.6], fill=(205, 238, 248, int(205 * a)))
+        hr = max(1.0, r * 0.3)
+        dl.ellipse([x - r * 0.4 - hr, y - r * 0.4 - hr, x - r * 0.4 + hr, y - r * 0.4 + hr], fill=(255, 255, 255, int(245 * a)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (110, 200, 235), 1.4 + 1.6 * b * inten)
+
+
+def mirror_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng soi nước: hàng cột sáng mảnh mọc lên từ mép trên thẻ (cao theo phổ, trầm ở giữa toả ra hai bên) và bóng
+    phản chiếu của chúng ở dưới mép đáy thẻ, gợn sóng ngang như soi mặt nước, mờ dần xuống dưới."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    cw = sc.cs * scale
+    N = 44
+    xs = np.linspace(-0.5, 0.5, N)
+    pos = np.abs(xs) * 2
+    v = 0.65 * _eq_vals(bars, k, nb, pos) + 0.35 * _eq_vals(bars, k, nb, pos, 2)
+    amp = (150 if lay == 1 else 110) * s * (0.55 + 0.45 * inten)
+    Hh = int(amp * 1.3 + 20 * s)
+    bw = max(2, int(cw / N * 0.45))
+    top = Image.new("RGBA", (int(cw), Hh), (0, 0, 0, 0))
+    dt = ImageDraw.Draw(top)
+    for i in range(N):
+        h = 4 * s + v[i] ** 1.2 * amp
+        x = (xs[i] + 0.5) * (cw - bw)
+        dt.rounded_rectangle([x, Hh - h, x + bw, Hh], radius=bw // 2, fill=(200, 240, 255, int(235 * eq_a)))
+    yb = int(cy - cw / 2 - 10 * s - Hh)
+    _tint_glow(frame, top, int(cx - cw / 2), yb, (110, 210, 240), 1.8)
+    ref = top.transpose(Image.FLIP_TOP_BOTTOM)
+    arr = np.asarray(ref).copy()
+    out = np.zeros_like(arr)
+    for y in range(arr.shape[0]):  # gợn ngang như mặt nước
+        sh = int(5 * s * math.sin(y * 0.09 + t * 4) * (y / arr.shape[0] + 0.2))
+        out[y] = np.roll(arr[y], sh, axis=0)
+        out[y, :, 3] = (out[y, :, 3] * 0.55 * (1 - y / arr.shape[0]) ** 1.3).astype(np.uint8)
+    ref = Image.fromarray(out)
+    _tint_glow(frame, ref, int(cx - cw / 2), int(cy + cw / 2 + 10 * s), (110, 210, 240), 1.2)
+
+
+def caustic_tex(w, h, seed):
+    """Vân ánh sáng đáy nước (gợn sáng dạng lưới mềm), 0..1."""
+    rng = np.random.default_rng(seed)
+    acc = np.zeros((h, w), np.float32)
+    for sc_, k in ((70, .6), (35, .3), (15, .1)):
+        g = rng.random((h // sc_ + 3, w // sc_ + 3)).astype(np.float32)
+        acc += np.asarray(Image.fromarray((g * 255).astype(np.uint8)).resize(((w // sc_ + 3) * sc_, (h // sc_ + 3) * sc_), Image.BICUBIC), np.float32)[:h, :w] / 255 * k
+    return np.clip(1 - np.abs(acc - 0.5) * 6, 0, 1) ** 2.5
+
+
+def caustic_sea_bg(W, H, seed):
+    """Nền đáy nước xanh: xanh khói đậm dần xuống, vân sáng đáy nước mềm sáng hơn ở trên, tối viền."""
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    u, v = xx / W, yy / H
+    rng = np.random.default_rng(1)
+    acc = np.zeros((H // 2, W // 2), np.float32)
+    for sc_, k in ((80, .6), (30, .3), (10, .1)):
+        g = rng.random((H // 2 // sc_ + 3, W // 2 // sc_ + 3)).astype(np.float32)
+        acc += np.asarray(Image.fromarray((g * 255).astype(np.uint8)).resize(((W // 2 // sc_ + 3) * sc_, (H // 2 // sc_ + 3) * sc_), Image.BICUBIC), np.float32)[:H // 2, :W // 2] / 255 * k
+    n = np.asarray(Image.fromarray((acc * 255).astype(np.uint8)).resize((W, H), Image.BICUBIC), np.float32) / 255
+    base = np.stack([14 + 22 * (1 - v), 44 + 40 * (1 - v), 66 + 52 * (1 - v)], -1) + (n - 0.5)[..., None] * np.array((14, 26, 34))
+    cc = caustic_tex(W // 2, H // 2, seed - 4)
+    cc = np.asarray(Image.fromarray((cc * 255).astype(np.uint8)).resize((W, H), Image.BICUBIC).filter(ImageFilter.GaussianBlur(7)), np.float32) / 255
+    arr = base * 0.9 + cc[..., None] * np.array((40, 90, 110)) * (0.25 + 0.75 * (1 - v) ** 1.5)[..., None]
+    arr *= np.clip(1 - 0.55 * (((u - 0.5) / 0.8) ** 2 + ((v - 0.5) / 0.9) ** 2), 0.3, 1)[..., None]
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+
+
+def underwater_build(sc, cfg, W, H, s, seed):
+    """Dưới nước: 2 lớp vân sáng đáy nước trôi ngược chiều (lăn tăn), tia nắng xuyên nước từ trên lay nhẹ, hạt li ti nổi
+    lên; quầng xanh sau thẻ."""
+    w, h = W // 3, H // 3
+    sc.caus = []
+    for i in range(2):
+        c = caustic_tex(w, h, seed + 181 + i)
+        c = np.concatenate([c, c[:, ::-1]], 1)  # rộng gấp đôi, mép khớp để trôi vòng
+        sc.caus.append(c.astype(np.float32))
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    sc.ray_uv = (xx / w, yy / h)
+    sc.dust_small = particles(W, H, 80, seed + 183, (200, 240, 255), sizes=(2, 3), probs=(.7, .3))
+    Rh = int(sc.cs * 1.2)
+    yy2, xx2 = np.mgrid[0:2 * Rh, 0:2 * Rh].astype(np.float32)
+    dd = np.sqrt((xx2 - Rh) ** 2 + (yy2 - Rh) ** 2) / Rh
+    halo = Image.new("RGBA", (2 * Rh, 2 * Rh), (120, 210, 240, 0))
+    halo.putalpha(Image.fromarray((np.clip(1 - dd, 0, 1) ** 2.4 * 170).astype(np.uint8), "L"))
+    sc.halo = halo
+
+
+def underwater_render_back(sc, frame, t, k, b, inten, pulse):
+    W, H, s = sc.W, sc.H, sc.s
+    w, h = W // 3, H // 3
+    flare = 0.0
+    for k0 in noir_shocks(sc, pulse):  # phách mạnh: ánh đáy nước loé sáng rồi dịu
+        u = (k - k0) / sc.fps
+        if 0 <= u < 0.9:
+            flare = max(flare, (1 - u / 0.9) ** 2)
+    o1 = int((t * 9 + 10 * b * inten) % w)  # phách đẩy ánh nước giật theo
+    o2 = int((-t * 6 - 6 * b * inten) % w)
+    c = sc.caus[0][:, o1:o1 + w] * sc.caus[1][:, o2:o2 + w]  # tích 2 lớp → điểm sáng lăn tăn đổi liên tục
+    c = np.clip(c * 2.2, 0, 1)
+    uu, vv = sc.ray_uv
+    rays = np.zeros_like(c)
+    for i, (x0, sp, wd) in enumerate(((0.25, 0.7, 0.05), (0.45, 0.5, 0.035), (0.68, 0.9, 0.06), (0.85, 0.6, 0.04))):
+        xc = x0 + 0.04 * math.sin(t * sp + i) + (vv - 0) * 0.18
+        rays += np.exp(-((uu - xc) / wd) ** 2) * (1 - vv) ** 1.5 * (0.6 + 0.4 * math.sin(t * 0.7 + i * 2))
+    a = np.clip(c * (0.16 + 0.55 * b * inten + 0.9 * flare) * (0.35 + 0.65 * (1 - vv)) + rays * (0.1 + 0.12 * flare), 0, 1)
+    lay = Image.new("RGBA", (w, h), (170, 230, 250, 0))
+    lay.putalpha(Image.fromarray((a * 255).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(1.2)))
+    frame.alpha_composite(lay.resize((W, H), Image.BILINEAR))
+    off = int((t * 14 * s) % H)  # hạt nổi lên
+    frame.alpha_composite(scale_alpha(sc.dust_small.crop((0, off, W, off + H)), 0.5 + 0.3 * flare))
+
+
+def _row_wave(arr, amp, freq, phase, damp=None):
+    """Dời từng hàng ngang theo sóng sin (nhìn qua mặt nước)."""
+    out = np.empty_like(arr)
+    hgt = arr.shape[0]
+    for y in range(hgt):
+        a = amp * (damp[y] if damp is not None else 1)
+        out[y] = np.roll(arr[y], int(a * math.sin(y * freq + phase)), axis=0)
+    return out
+
+
+def surface_card(sc, frame, card, cx, cy, r, t, out=False):
+    """Intro: thẻ trồi lên từ dưới mặt nước — gợn sóng ngang mạnh, ám xanh, mờ rồi lặng dần và rõ nét.
+    Outro (out=True, r: 1 → 0): gợn dần lên rồi chìm, tan vào nước."""
+    q = r
+    if q <= 0.01:
+        return
+    w, h = card.size
+    amp = (1 - q) ** 1.6 * 34 * sc.s
+    arr = np.asarray(card).copy()
+    if amp > 0.5:
+        arr = _row_wave(arr, amp, 0.045, t * 7)
+        arr = _row_wave(arr.transpose(1, 0, 2), amp * 0.4, 0.03, t * 5).transpose(1, 0, 2)
+        tint = (1 - q) * 0.45
+        arr[..., :3] = (arr[..., :3] * (1 - tint) + np.array((120, 200, 230)) * tint).astype(np.uint8)
+    im = Image.fromarray(arr)
+    if q < 0.9:
+        bl = (1 - q) * 6
+        im = im.resize((w // 2, h // 2), Image.BILINEAR).filter(ImageFilter.GaussianBlur(bl / 2)).resize((w, h), Image.BILINEAR)
+    dy = int((1 - q) ** 2 * 60 * sc.s)
+    frame.alpha_composite(scale_alpha(im, min(1.0, q * 1.6)), (int(cx - w / 2), int(cy - h / 2 + dy)))
+
+
+def cl_liquid(sc, im, p, k):
+    """Chuyển cảnh gợn nước: cả khung gợn sóng ngang + dọc như nhìn qua mặt nước động, ám xanh nhẹ."""
+    if p < 0.02:
+        return im
+    t = k / sc.fps
+    sm = np.asarray(im.resize((sc.W // 2, sc.H // 2), Image.BILINEAR))
+    a = _row_wave(sm, 22 * sc.s * p, 0.06, t * 9)
+    a = _row_wave(a.transpose(1, 0, 2), 10 * sc.s * p, 0.04, t * 6).transpose(1, 0, 2)
+    wv = Image.fromarray(a).resize((sc.W, sc.H), Image.BILINEAR)
+    out = Image.blend(im, wv, min(1.0, p * 1.3))
+    return Image.blend(out, Image.new("RGB", (sc.W, sc.H), (150, 215, 235)), 0.08 * p)
+
+
+def _sq_xy(th, pw=2 / 12.0):
+    c, si = np.cos(th), np.sin(th)
+    return np.sign(c) * np.abs(c) ** pw, np.sign(si) * np.abs(si) ** pw
+
+
+def veil_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng dải voan: 5 sợi lụa mảnh vàng ôm quanh thẻ, mỗi sợi uốn lượn theo sin riêng và phồng ra theo phổ ở vị trí
+    đó; kick làm cả chùm bung ra rồi co lại."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    M = 220
+    th = np.linspace(0, 2 * math.pi, M + 1)
+    ex, ey = _sq_xy(th)
+    pos = np.abs(((th / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    half = sc.cs * scale / 2 + 18 * s
+    R = int(half + 170 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    amp = (70 if lay == 1 else 52) * s * (0.5 + 0.5 * inten)
+    for j in range(5):
+        wv = np.sin(th * (3 + j) + t * (0.9 + 0.35 * j) + j * 1.7) * (6 + 3 * j) * s
+        d = half + (8 + 9 * j) * s + wv + v ** 1.2 * amp * (1 - 0.12 * j) + b * inten * (10 + 6 * j) * s
+        pts = list(zip(R + ex * d, R + ey * d))
+        a = int((210 - 30 * j) * eq_a)
+        dl.line(pts, fill=(255, 226, 170, a), width=max(1, int((3.2 - 0.45 * j) * s)), joint="curve")
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 196, 110), 1.6 + 1.4 * b * inten, 3)
+
+
+def chandelier_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng rèm pha lê: hàng dây sáng mảnh rủ lên từ mép trên và rủ xuống từ mép dưới thẻ như dây đèn chùm, dài theo phổ
+    (trầm ở giữa toả ra hai bên), đầu dây là hạt pha lê lấp lánh, đung đưa nhẹ; kick làm hạt loé sáng."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    cw = sc.cs * scale
+    N = 30
+    xs = np.linspace(-0.47, 0.47, N)
+    pos = np.abs(xs) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    amp = (150 if lay == 1 else 115) * s * (0.5 + 0.5 * inten)
+    R = int(cw / 2 + 200 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    for side in (-1, 1):
+        y0 = R + side * (cw / 2 + 10 * s)
+        for i in range(N):
+            L = 10 * s + v[i] ** 1.15 * amp + 14 * b * inten * s
+            sw = math.sin(t * 1.3 + i * 0.6) * 5 * s
+            x0 = R + xs[i] * cw
+            x1, y1 = x0 + sw, y0 + side * L
+            a = int(200 * eq_a)
+            dl.line([(x0, y0), (x1, y1)], fill=(255, 230, 180, int(a * 0.75)), width=max(1, int(1.6 * s)))
+            r = (3 + 4 * v[i] + 3 * b * inten) * s
+            dl.polygon([(x1, y1 - side * 0 - r * 1.6), (x1 + r, y1), (x1, y1 + r * 1.6), (x1 - r, y1)], fill=(255, 240, 205, a))
+            hr = max(1.0, r * 0.35)
+            dl.ellipse([x1 - hr, y1 - hr, x1 + hr, y1 + hr], fill=(255, 255, 255, min(255, a + 40)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 200, 120), 1.5 + 1.8 * b * inten, 2.5)
+
+
+def glitter_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng kim tuyến: vành bụi vàng xoay quanh thẻ, mỗi hạt bị đẩy ra xa theo phổ ở góc của nó, nhấp nháy;
+    hạt lớn là sao 4 cánh; kick làm cả vành bung ra và loé sáng."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    if not hasattr(sc, "gl"):
+        rng = np.random.default_rng(31)
+        n = 420
+        sc.gl = {"th": rng.uniform(0, 2 * math.pi, n), "sp": rng.uniform(0.05, 0.22, n) * rng.choice([-1, 1], n),
+                 "off": rng.uniform(0, 1, n) ** 1.6, "sz": rng.uniform(0.6, 1, n) ** 3, "ph": rng.uniform(0, 6.3, n)}
+    g = sc.gl
+    th = (g["th"] + t * g["sp"]) % (2 * math.pi)
+    q = th / (2 * math.pi) * 4  # rải đều theo chu vi hình vuông (không dồn về góc)
+    e, f = np.floor(q), q - np.floor(q)
+    u2 = f * 2 - 1
+    ex = np.select([e == 0, e == 1, e == 2], [np.ones_like(u2), -u2, -np.ones_like(u2)], u2)
+    ey = np.select([e == 0, e == 1, e == 2], [u2, np.ones_like(u2), -u2], -np.ones_like(u2))
+    pos = np.abs(((th / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    half = sc.cs * scale / 2 + 14 * s
+    amp = (95 if lay == 1 else 72) * s * (0.5 + 0.5 * inten)
+    d = half + g["off"] * 40 * s + v ** 1.2 * amp * (0.4 + 0.6 * g["off"]) + b * inten * 22 * s * (0.5 + g["off"])
+    R = int(half + 190 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    tw = 0.45 + 0.55 * np.abs(np.sin(t * 3.1 + g["ph"]))
+    for i in range(len(th)):
+        x, y = R + ex[i] * d[i], R + ey[i] * d[i]
+        r = (1.2 + 3.6 * g["sz"][i] * (0.6 + 0.8 * v[i]) + 1.5 * b * inten) * s
+        a = int(255 * eq_a * tw[i] * (0.55 + 0.45 * min(1.0, v[i] + b * 0.5)))
+        if r > 3.2 * s:
+            dl.polygon([(x, y - r * 2.2), (x + r * 0.35, y), (x, y + r * 2.2), (x - r * 0.35, y)], fill=(255, 238, 200, a))
+            dl.polygon([(x - r * 2.2, y), (x, y - r * 0.35), (x + r * 2.2, y), (x, y + r * 0.35)], fill=(255, 238, 200, a))
+        else:
+            dl.ellipse([x - r, y - r, x + r, y + r], fill=(255, 222, 160, a))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 190, 100), 1.6 + 1.6 * b * inten, 2.5)
+
+
+def capsule_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng thanh viên nang: 76 thanh bo tròn hai đầu toả ra từ mép thẻ, dày vừa, dài theo phổ (trầm ở đáy, đối xứng),
+    màu chuyển trắng ở gốc → vàng ở ngọn; kick làm toàn bộ thanh vọt dài và loé."""
+    s = sc.s
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    N = 76
+    ex, ey, pos = _sq_dirs(N)
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    half = sc.cs * scale / 2 + 16 * s
+    amp = (100 if lay == 1 else 76) * s * (0.5 + 0.5 * inten)
+    L = 8 * s + v ** 1.15 * amp + 12 * b * inten * s
+    R = int(half + 160 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    w = max(2, int(7 * s))
+    for i in range(N):
+        x0, y0 = R + ex[i] * half, R + ey[i] * half
+        segs = 6
+        for j in range(segs):
+            a0, a1 = j / segs, (j + 1) / segs
+            q = (j + 0.5) / segs
+            col = (255, int(250 - 50 * q), int(235 - 120 * q), int(235 * eq_a * (1 - 0.35 * q)))
+            dl.line([(x0 + ex[i] * L[i] * a0, y0 + ey[i] * L[i] * a0), (x0 + ex[i] * L[i] * a1, y0 + ey[i] * L[i] * a1)],
+                    fill=col, width=w)
+        for (xx, yy) in ((x0, y0), (x0 + ex[i] * L[i], y0 + ey[i] * L[i])):
+            dl.ellipse([xx - w / 2, yy - w / 2, xx + w / 2, yy + w / 2], fill=(255, 225, 160, int(220 * eq_a)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 196, 110), 1.4 + 1.6 * b * inten, 3)
+
+
+def bokeh_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng bokeh: 40 đốm sáng tròn mờ (như đèn sân khấu lệch nét) trôi quanh thẻ; mỗi đốm phồng to và sáng lên theo
+    phổ ở góc của nó, kick làm cả vòng đốm bung ra và rực lên; viền đốm sáng hơn tâm như bokeh ống kính."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    if not hasattr(sc, "bok"):
+        rng = np.random.default_rng(41)
+        n = 40
+        sc.bok = {"th": np.linspace(0, 2 * math.pi, n, endpoint=False) + rng.uniform(-0.06, 0.06, n),
+                  "off": rng.uniform(0, 1, n), "ph": rng.uniform(0, 6.3, n), "sz": rng.uniform(0.7, 1.3, n)}
+    g = sc.bok
+    th = g["th"] + t * 0.05
+    ex, ey = _sq_xy(th, 2 / 6.0)
+    pos = np.abs(((th / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    half = sc.cs * scale / 2 + 30 * s
+    d = half + (10 + 40 * g["off"]) * s + v * 45 * s + b * inten * 28 * s + 6 * s * np.sin(t * 0.8 + g["ph"])
+    R = int(half + 200 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    for i in np.argsort(v):
+        x, y = R + ex[i] * d[i], R + ey[i] * d[i]
+        r = (10 + v[i] ** 1.1 * (40 if lay == 1 else 30) * (0.5 + 0.5 * inten) + 6 * b * inten) * s * g["sz"][i]
+        a = eq_a * (0.35 + 0.65 * min(1.0, v[i] * 1.2 + 0.3 * b))
+        dl.ellipse([x - r, y - r, x + r, y + r], fill=(255, 214, 150, int(95 * a)), outline=(255, 236, 196, int(190 * a)),
+                   width=max(1, int(2.2 * s)))
+    lay_ = lay_.filter(ImageFilter.GaussianBlur(2.2 * s))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 190, 110), 1.2 + 1.4 * b * inten, 4)
+
+
+def flare_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng vệt loé: các vệt sáng ngang mảnh (kiểu loé ống kính anamorphic) bắn ra từ hai mép trái/phải thẻ ở nhiều
+    độ cao, dài theo phổ (trầm ở giữa thẻ, cao ở hai đầu); mép trên/dưới có hàng vệt dọc ngắn; kick làm vệt vọt dài,
+    lõi trắng, quầng vàng."""
+    s = sc.s
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    cw = sc.cs * scale
+    N = 26
+    ys = np.linspace(-0.46, 0.46, N)
+    pos = np.abs(ys) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    amp = (230 if lay == 1 else 170) * s * (0.5 + 0.5 * inten)
+    R = int(cw / 2 + 300 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    for side in (-1, 1):
+        x0 = R + side * (cw / 2 + 8 * s)
+        for i in range(N):
+            L = 10 * s + v[i] ** 1.3 * amp + 30 * b * inten * s
+            y = R + ys[i] * cw
+            for f, a, wd in ((1.0, 0.35, 5.0), (0.75, 0.7, 2.6), (0.45, 1.0, 1.4)):
+                dl.line([(x0, y), (x0 + side * L * f, y)], fill=(255, int(215 + 40 * (f < 0.5)), int(150 + 90 * (f < 0.5)),
+                        int(230 * a * eq_a)), width=max(1, int(wd * s)))
+    for side in (-1, 1):
+        y0 = R + side * (cw / 2 + 8 * s)
+        M = 22
+        xs = np.linspace(-0.45, 0.45, M)
+        vv = 0.8 * _eq_vals(bars, k, nb, np.abs(xs) * 2) + 0.2 * _eq_vals(bars, k, nb, np.abs(xs) * 2, 1)
+        for i in range(M):
+            L = 4 * s + vv[i] ** 1.3 * amp * 0.28 + 8 * b * inten * s
+            x = R + xs[i] * cw
+            dl.line([(x, y0), (x, y0 + side * L)], fill=(255, 230, 180, int(200 * eq_a)), width=max(1, int(1.6 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 190, 100), 1.5 + 1.8 * b * inten, 3)
+
+
+def sheer_curtain_bg(W, H, seed):
+    """Nền rèm voan ngược sáng: nếp rèm dọc mềm (lượn nhẹ), nắng vàng chiếu từ phía sau bên phải."""
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    u, v = xx / W, yy / H
+    fold = 0.5 + 0.5 * np.sin(u * 2100 / 38 + 3 * np.sin(v * 3 + u * 4))
+    fold2 = 0.5 + 0.5 * np.sin(u * 2100 / 17 + 1.7)
+    sheer = 0.55 * fold + 0.25 * fold2
+    sun = np.exp(-(((u - 0.72) / 0.25) ** 2 + ((v - 0.32) / 0.3) ** 2))
+    lum = (0.12 + 0.35 * sun + sheer * (0.12 + 0.5 * sun)) * 0.72
+    col = np.stack([255 * lum, 215 * lum * 0.95, 170 * lum * 0.85], -1)
+    return Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(3)).convert("RGBA")
+
+
+def sheer_build(sc, cfg, W, H, s, seed):
+    """Rèm voan: lớp sáng nếp rèm lay theo gió (nắng xuyên qua), bụi vàng lơ lửng; quầng vàng sau thẻ."""
+    w, h = W // 3, H // 3
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    sc.sh_uv = (xx / w, yy / h)
+    sc.sh_sun = np.exp(-(((xx / w - 0.72) / 0.3) ** 2 + ((yy / h - 0.32) / 0.38) ** 2)).astype(np.float32)
+    sc.dust_small = particles(W, H, 90, seed + 191, (255, 225, 170), sizes=(2, 3), probs=(.7, .3))
+    Rh = int(sc.cs * 1.2)
+    yy2, xx2 = np.mgrid[0:2 * Rh, 0:2 * Rh].astype(np.float32)
+    dd = np.sqrt((xx2 - Rh) ** 2 + (yy2 - Rh) ** 2) / Rh
+    halo = Image.new("RGBA", (2 * Rh, 2 * Rh), (255, 200, 120, 0))
+    halo.putalpha(Image.fromarray((np.clip(1 - dd, 0, 1) ** 2.4 * 150).astype(np.uint8), "L"))
+    sc.halo = halo
+
+
+def sheer_render_back(sc, frame, t, k, b, inten, pulse):
+    W, H, s = sc.W, sc.H, sc.s
+    w, h = W // 3, H // 3
+    flare = 0.0
+    for k0 in noir_shocks(sc, pulse):  # phách mạnh: nắng sau rèm bừng lên rồi dịu
+        u = (k - k0) / sc.fps
+        if 0 <= u < 0.9:
+            flare = max(flare, (1 - u / 0.9) ** 2)
+    uu, vv = sc.sh_uv
+    sway = 0.5 + 0.5 * np.sin(uu * 52 + t * 0.7 + 2.2 * np.sin(vv * 2.5 + t * 0.45 + uu * 3))  # nếp rèm lay theo gió
+    sway2 = 0.5 + 0.5 * np.sin(uu * 23 - t * 0.4 + 1.3 * np.sin(vv * 1.7 - t * 0.3))
+    lit = (0.6 * sway + 0.4 * sway2) ** 2
+    a = np.clip(lit * sc.sh_sun * (0.16 + 0.42 * b * inten + 0.75 * flare) + sc.sh_sun * 0.18 * flare, 0, 1)
+    lay = Image.new("RGBA", (w, h), (255, 222, 165, 0))
+    lay.putalpha(Image.fromarray((a * 255).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(1.5)))
+    frame.alpha_composite(lay.resize((W, H), Image.BILINEAR))
+    off = int((t * 9 * s) % H)  # bụi vàng trôi lên chậm
+    frame.alpha_composite(scale_alpha(sc.dust_small.crop((0, off, W, off + H)), 0.45 + 0.35 * flare + 0.2 * b))
+
+
+def _fbm_img(W, H, sc0, octv, seed):
+    r = np.random.default_rng(seed)
+    acc = np.zeros((H, W), np.float32)
+    amp, tot = 1.0, 0.0
+    for _ in range(octv):
+        g = r.random((int(H / sc0) + 2, int(W / sc0) + 2)).astype(np.float32)
+        acc += amp * np.asarray(Image.fromarray((g * 255).astype(np.uint8)).resize((W, H), Image.BICUBIC)).astype(np.float32) / 255
+        tot += amp
+        sc0 /= 2
+        amp *= 0.5
+    return acc / tot
+
+
+def red_smoke_bg(W, H, seed):
+    """Nền khói đỏ rượu: nền đen đỏ, khói cuộn đỏ trầm, góc phải trên ánh đèn ấm, viền tối."""
+    w, h = W // 2, H // 2
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    n = _fbm_img(w, h, 130, 5, seed + 3)
+    n2 = _fbm_img(w, h, 70, 4, seed + 7)
+    sm = np.clip((n - 0.42) * 2.2, 0, 1) ** 1.6 * np.clip(1 - np.abs(yy - h * 0.45) / (h * 0.7), 0, 1)
+    col = np.array([22, 6, 9], np.float32) + sm[..., None] * np.array([150, 55, 50], np.float32)
+    col = col + np.clip(n2 - 0.5, 0, 1)[..., None] * np.array([60, 25, 20], np.float32)
+    col = col + np.exp(-(((xx - w * 0.78) / (w * 0.35)) ** 2 + ((yy - h * 0.3) / (h * 0.5)) ** 2))[..., None] * np.array([90, 30, 25], np.float32)
+    d = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)
+    col = col * np.clip(1 - 0.55 * d ** 1.6, 0.15, 1)[..., None]
+    return Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)).resize((W, H), Image.BICUBIC)
+
+
+def smokedrift_build(sc, cfg, W, H, s, seed):
+    """Khói trôi: 2 lớp khói đỏ mờ (rộng hơn khung) trôi ngang ngược chiều nhau, bụi tàn lửa li ti bay lên."""
+    w, h = W // 3, H // 3
+    sc.smk = []
+    for j, (sc0, col) in enumerate(((90, (150, 45, 40)), (55, (190, 80, 60)))):
+        n = _fbm_img(w * 2, h, sc0, 4, seed + 31 + j)
+        a = np.clip((n - 0.5) * 2.6, 0, 1) ** 1.5
+        lay = Image.new("RGBA", (w * 2, h), col + (0,))
+        lay.putalpha(Image.fromarray((a * 255).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(3)))
+        sc.smk.append(lay)
+    sc.dust_small = particles(W, H, 110, seed + 211, (255, 170, 110), sizes=(2, 3), probs=(.8, .2))
+    Rh = int(sc.cs * 1.2)
+    yy2, xx2 = np.mgrid[0:2 * Rh, 0:2 * Rh].astype(np.float32)
+    dd = np.sqrt((xx2 - Rh) ** 2 + (yy2 - Rh) ** 2) / Rh
+    halo = Image.new("RGBA", (2 * Rh, 2 * Rh), (255, 80, 50, 0))
+    halo.putalpha(Image.fromarray((np.clip(1 - dd, 0, 1) ** 2.4 * 150).astype(np.uint8), "L"))
+    sc.halo = halo
+
+
+def smokedrift_render_back(sc, frame, t, k, b, inten, pulse):
+    W, H, s = sc.W, sc.H, sc.s
+    w, h = W // 3, H // 3
+    flare = 0.0
+    for k0 in noir_shocks(sc, pulse):
+        u = (k - k0) / sc.fps
+        if 0 <= u < 1.0:
+            flare = max(flare, (1 - u) ** 2)
+    acc = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    for j, lay in enumerate(sc.smk):
+        off = int((t * (9 if j == 0 else -14)) % w)
+        piece = lay.crop((off, 0, off + w, h))
+        acc.alpha_composite(scale_alpha(piece, 0.12 if j == 0 else 0.07))  # khói trôi đều, không bừng
+    frame.alpha_composite(acc.resize((W, H), Image.BILINEAR))
+    off = int((t * 22 * s) % H)
+    d = sc.dust_small.crop((0, off, W, off + H))
+    frame.alpha_composite(scale_alpha(d, 0.55))
+
+
+def ignite_card(sc, frame, card, cx, cy, r, t, out=False):
+    """Intro: thẻ bén lửa từ tâm — vòng cháy lan ra làm thẻ hiện dần, mép vòng đỏ cam rực có tàn lửa bắn ra; thẻ hơi
+    phóng về cỡ thật. Outro (out=True, r: 1 → 0): vòng cháy thu về tâm, thẻ cháy tàn dần."""
+    q = r
+    if q <= 0.01:
+        return
+    s = sc.s
+    w, h = card.size
+    e = q * q * (3 - 2 * q)
+    Rmax = math.hypot(w, h) / 2 + 6 * s
+    rad = Rmax * e
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    ang = np.arctan2(yy - h / 2, xx - w / 2)
+    wob = 1 + 0.06 * np.sin(ang * 7 + t * 5) + 0.04 * np.sin(ang * 13 - t * 7)
+    dd = np.hypot(xx - w / 2, yy - h / 2) / wob
+    m = np.clip((rad - dd) / (10 * s), 0, 1)
+    rim = np.exp(-((dd - rad) / (16 * s)) ** 2) * (1 - e) ** 0.4
+    piece = card.copy()
+    al = np.asarray(piece.getchannel("A")).astype(np.float32) * m
+    piece.putalpha(Image.fromarray(al.astype(np.uint8), "L"))
+    sc_ = 1.06 - 0.06 * e
+    if abs(sc_ - 1) > 0.002:
+        piece = piece.resize((int(w * sc_), int(h * sc_)), Image.BILINEAR)
+    px, py = int(cx - piece.width / 2), int(cy - piece.height / 2)
+    frame.alpha_composite(piece, (px, py))
+    ring = Image.new("RGBA", (w, h), (255, 120, 50, 0))
+    ring.putalpha(Image.fromarray((np.clip(rim * 1.2, 0, 1) * 255).astype(np.uint8), "L"))
+    if abs(sc_ - 1) > 0.002:
+        ring = ring.resize(piece.size, Image.BILINEAR)
+    _tint_glow(frame, ring, px, py, (255, 90, 40), 2.4, 4)
+    if e < 0.99:
+        rng = np.random.default_rng(int(t * 30))
+        dl = ImageDraw.Draw(frame)
+        for _ in range(26):
+            a0 = rng.uniform(0, 2 * math.pi)
+            rr = rad * sc_ + rng.uniform(0, 60) * s
+            x = cx + math.cos(a0) * rr
+            y = cy + math.sin(a0) * rr - rng.uniform(0, 30) * s
+            if abs(x - cx) > piece.width / 2 + 40 * s or abs(y - cy) > piece.height / 2 + 40 * s:
+                continue
+            L = rng.uniform(6, 18) * s
+            dl.line([(x, y), (x + math.cos(a0) * L, y + math.sin(a0) * L - 4 * s)], fill=(255, 200, 120, int(230 * (1 - e))), width=max(1, int(2 * s)))
+
+
+def cl_smolder(sc, im, p, k):
+    """Chuyển cảnh khói cuộn: cả khung tối sầm sang đỏ rượu, một làn khói đỏ cuộn ngang che khung rồi tan, đỉnh có
+    chớp cam nhẹ như tàn thuốc loé."""
+    if p < 0.02:
+        return im
+    W, H = sc.W, sc.H
+    w, h = W // 4, H // 4
+    pos = 0.0
+    for s0 in sc.cl_sw:
+        if abs(k - s0) < int(0.4 * sc.fps):
+            pos = (k - s0) / (0.4 * sc.fps)
+            break
+    if not hasattr(sc, "_smold"):
+        sc._smold = _fbm_img(w * 2, h, 45, 4, 91)
+    off = int((pos * 0.5 + 0.5) * w)
+    n = sc._smold[:, off:off + w]
+    a = np.clip((n - 0.5 + 0.55 * p) * 2.2, 0, 1) * p
+    dark = Image.blend(im, Image.new("RGB", (W, H), (30, 6, 8)), 0.55 * p)
+    if p > 0.3:
+        sm = dark.resize((w, h), Image.BILINEAR).filter(ImageFilter.GaussianBlur(2 * p))
+        dark = Image.blend(dark, sm.resize((W, H), Image.BILINEAR), 0.6 * p)
+    lay = Image.new("RGBA", (w, h), (120, 30, 28, 0))
+    lay.putalpha(Image.fromarray((a * 220).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(2)))
+    out = dark.convert("RGBA")
+    out.alpha_composite(lay.resize((W, H), Image.BILINEAR))
+    fl = max(0.0, 1 - abs(pos) / 0.25)
+    return Image.blend(out.convert("RGB"), Image.new("RGB", (W, H), (255, 140, 80)), 0.12 * fl * p)
+
+
+def curtain_card(sc, frame, card, cx, cy, r, t, out=False):
+    """Intro: thẻ hiện ra như rèm kéo mở từ giữa sang hai bên — hai nửa trượt ra lộ dần, mép mở có vệt sáng vàng
+    lấp lánh, thẻ hơi phóng nhẹ về cỡ thật. Outro (out=True, r: 1 → 0): rèm khép vào giữa rồi tắt."""
+    q = r
+    if q <= 0.01:
+        return
+    w, h = card.size
+    e = q * q * (3 - 2 * q)
+    open_w = int(w * e)
+    if open_w < 2:
+        return
+    x0 = (w - open_w) // 2
+    sc_ = 1.05 - 0.05 * e
+    piece = card.crop((x0, 0, x0 + open_w, h))
+    if abs(sc_ - 1) > 0.002:
+        piece = piece.resize((max(1, int(open_w * sc_)), int(h * sc_)), Image.BILINEAR)
+    px = int(cx - piece.width / 2)
+    py = int(cy - piece.height / 2)
+    frame.alpha_composite(scale_alpha(piece, min(1.0, q * 2.2)), (px, py))
+    if e < 0.995:  # vệt sáng ở hai mép rèm đang mở
+        s = sc.s
+        gw = int(26 * s)
+        g = Image.new("RGBA", (gw * 2, piece.height), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(g)
+        for i in range(gw):
+            a = int(200 * (1 - i / gw) ** 2 * (1 - e) ** 0.5)
+            gd.line([(gw - i, 0), (gw - i, piece.height)], fill=(255, 225, 160, a))
+            gd.line([(gw + i, 0), (gw + i, piece.height)], fill=(255, 225, 160, a))
+        for xe in (px, px + piece.width):
+            frame.alpha_composite(g, (int(xe - gw), py))
+            rng = np.random.default_rng(int(t * 30) + xe)
+            dl = ImageDraw.Draw(frame)
+            for _ in range(10):
+                yy = py + rng.uniform(0, piece.height)
+                rr = rng.uniform(1.5, 4) * s
+                xx = xe + rng.uniform(-8, 8) * s
+                dl.ellipse([xx - rr, yy - rr, xx + rr, yy + rr], fill=(255, 240, 205, int(230 * (1 - e))))
+
+
+def cl_glint(sc, im, p, k):
+    """Chuyển cảnh vệt nắng: một dải sáng vàng chéo quét ngang toàn khung, khung sáng bừng nhẹ và hơi nhoè ở đỉnh."""
+    if p < 0.02:
+        return im
+    W, H = sc.W, sc.H
+    w, h = W // 4, H // 4
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    # vị trí dải theo pha: tìm mốc gần nhất để quét từ trái sang phải
+    pos = None
+    for s0 in sc.cl_sw:
+        if abs(k - s0) < int(0.4 * sc.fps):
+            pos = (k - s0) / (0.4 * sc.fps)  # -1 → 1
+            break
+    if pos is None:
+        pos = 0.0
+    xc = (pos * 0.5 + 0.5) * 1.6 - 0.3
+    d = (xx / w + (yy / h) * 0.35) - xc
+    band = np.exp(-(d / 0.12) ** 2) * p
+    lay = Image.new("RGBA", (w, h), (255, 228, 170, 0))
+    lay.putalpha(Image.fromarray((np.clip(band, 0, 1) * 200).astype(np.uint8), "L"))
+    out = im.convert("RGBA")
+    if p > 0.5:
+        sm = im.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(2.5 * (p - 0.5) * 2))
+        out = Image.blend(out, sm.resize((W, H), Image.BILINEAR).convert("RGBA"), (p - 0.5) * 0.9)
+    out.alpha_composite(lay.resize((W, H), Image.BILINEAR))
+    return Image.blend(out.convert("RGB"), Image.new("RGB", (W, H), (255, 236, 200)), 0.12 * p)
+
+
+def keys_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng phím đàn: hàng phím piano trắng/đen ôm quanh 4 cạnh thẻ; mỗi phím dài ra và sáng xanh theo phổ ở vị trí
+    của nó (trầm ở đáy, đối xứng), như phím được nhấn bật sáng; kick làm cả hàng phím bật dài và loé."""
+    s = sc.s
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    half = sc.cs * scale / 2 + 12 * s
+    R = int(half + 170 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    amp = (95 if lay == 1 else 72) * s * (0.5 + 0.5 * inten)
+    M = 15
+    kw = 2 * half / M
+    for side in range(4):
+        u = (np.arange(M) + 0.5) / M
+        # vị trí phổ: đáy (side 2) giữa = trầm
+        pos = {0: 1 - np.abs(u - 0.5) * 0.4, 1: 0.6 + 0.4 * u, 2: np.abs(u - 0.5) * 0.8, 3: 0.6 + 0.4 * u}[side]
+        v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+        for i in range(M):
+            L = 10 * s + v[i] ** 1.1 * amp + 14 * b * inten * s
+            a0 = -half + i * kw + 1.5 * s
+            a1 = a0 + kw - 3 * s
+            lit = min(1.0, 0.25 + v[i] * 1.1 + 0.4 * b)
+            col = (int(150 + 105 * lit), int(190 + 65 * lit), 255, int(235 * eq_a))
+            if side == 0:
+                box = [R + a0, R - half - L, R + a1, R - half]
+            elif side == 2:
+                box = [R + a0, R + half, R + a1, R + half + L]
+            elif side == 1:
+                box = [R + half, R + a0, R + half + L, R + a1]
+            else:
+                box = [R - half - L, R + a0, R - half, R + a1]
+            dl.rounded_rectangle(box, radius=int(3 * s), fill=col)
+            if i % 7 in (0, 1, 3, 4, 5) and i < M - 1:  # phím đen giữa hai phím trắng
+                c0 = a1 - 0.2 * kw
+                c1 = a1 + 0.2 * kw + 3 * s
+                Lb = L * 0.6
+                if side == 0:
+                    bb = [R + c0, R - half - Lb, R + c1, R - half]
+                elif side == 2:
+                    bb = [R + c0, R + half, R + c1, R + half + Lb]
+                elif side == 1:
+                    bb = [R + half, R + c0, R + half + Lb, R + c1]
+                else:
+                    bb = [R - half - Lb, R + c0, R - half, R + c1]
+                dl.rounded_rectangle(bb, radius=int(2 * s), fill=(12, 18, 40, int(240 * eq_a)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (90, 150, 255), 1.4 + 1.6 * b * inten, 3)
+
+
+def notes_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng nốt nhạc: nốt nhạc (nốt đơn, nốt móc đôi) liên tục bay ra từ mép thẻ rồi trôi lên, lắc nhẹ, mờ dần; cỡ và
+    độ sáng theo phổ ở chỗ sinh ra, kick làm nốt bật xa hơn. Vành chấm sáng mảnh ôm thẻ nhấp theo nhạc."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    if not hasattr(sc, "nts"):
+        rng = np.random.default_rng(51)
+        n = 70
+        sc.nts = {"th": rng.uniform(0, 2 * math.pi, n), "P": rng.uniform(2.4, 4.2, n), "ph": rng.uniform(0, 5, n),
+                  "kind": rng.integers(0, 2, n), "out": rng.uniform(40, 110, n), "wob": rng.uniform(0, 6.3, n)}
+    g = sc.nts
+    half = sc.cs * scale / 2 + 14 * s
+    R = int(half + 230 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    life = ((t + g["ph"]) % g["P"]) / g["P"]
+    ex, ey = _sq_xy(g["th"])
+    pos = np.abs(((g["th"] / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    for i in range(len(life)):
+        q = life[i]
+        d = half + (g["out"][i] * (0.4 + 0.9 * v[i]) + 30 * b * inten) * s * min(1.0, q * 3)
+        x = R + ex[i] * d + 8 * s * math.sin(t * 2 + g["wob"][i])
+        y = R + ey[i] * d - q * 90 * s
+        sz = (9 + 16 * v[i] * (0.5 + 0.5 * inten) + 4 * b) * s
+        a = int(230 * eq_a * min(1.0, q * 6) * (1 - q) ** 0.8 * (0.5 + 0.5 * min(1.0, v[i] * 1.4)))
+        if a < 8:
+            continue
+        col = (200, 222, 255, a)
+        rx, ry = sz * 0.55, sz * 0.4
+        if g["kind"][i] == 0:
+            dl.ellipse([x - rx, y - ry, x + rx, y + ry], fill=col)
+            dl.line([(x + rx - 1, y), (x + rx - 1, y - sz * 2.2)], fill=col, width=max(1, int(2 * s)))
+            dl.line([(x + rx - 1, y - sz * 2.2), (x + rx + sz * 0.7, y - sz * 1.5)], fill=col, width=max(1, int(2.4 * s)))
+        else:
+            x2 = x + sz * 1.6
+            for xx in (x, x2):
+                dl.ellipse([xx - rx, y - ry, xx + rx, y + ry], fill=col)
+                dl.line([(xx + rx - 1, y), (xx + rx - 1, y - sz * 2.2)], fill=col, width=max(1, int(2 * s)))
+            dl.line([(x + rx - 1, y - sz * 2.2), (x2 + rx - 1, y - sz * 2.2)], fill=col, width=max(2, int(4 * s)))
+    N = 160
+    exx, eyy, poss = _sq_dirs(N)
+    vv = 0.8 * _eq_vals(bars, k, nb, poss) + 0.2 * _eq_vals(bars, k, nb, poss, 1)
+    for i in range(N):
+        dd = half + (4 + 22 * vv[i] + 8 * b * inten) * s
+        r = (1.2 + 2.2 * vv[i]) * s
+        x, y = R + exx[i] * dd, R + eyy[i] * dd
+        dl.ellipse([x - r, y - r, x + r, y + r], fill=(210, 230, 255, int(220 * eq_a)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (90, 150, 255), 1.5 + 1.5 * b * inten, 2.5)
+
+
+def slats_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng nan rèm: các thanh sáng ngang như ánh đèn lọt qua nan rèm, vươn ra từ hai cạnh trái/phải thẻ; dài theo phổ
+    (trầm ở giữa, cao ở trên/dưới), đầu thanh sáng trắng ấm nhạt dần ra ngoài; kick làm cả dàn vọt dài."""
+    s = sc.s
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    cw = sc.cs * scale
+    N = 16
+    ys = (np.arange(N) + 0.5) / N - 0.5
+    pos = np.abs(ys) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    amp = (300 if lay == 1 else 220) * s * (0.5 + 0.5 * inten)
+    R = int(cw / 2 + 420 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    th = cw / N * 0.42
+    for i in range(N):
+        y = R + ys[i] * cw
+        L = 10 * s + v[i] ** 1.1 * amp + 40 * b * inten * s
+        steps = 10
+        for side in (-1, 1):
+            Ls = min(L, 85 * s + 0.25 * L) if (side == 1 and lay == 0) else L  # bên phải là cột chữ: giữ ngắn
+            x0 = R + side * (cw / 2 + 10 * s)
+            for j in range(steps):
+                f0, f1 = j / steps, (j + 1) / steps
+                a = int(235 * eq_a * (1 - f0) ** 1.3 * (0.55 + 0.45 * min(1.0, v[i] * 1.5)))
+                if a < 6:
+                    break
+                xa, xb = x0 + side * Ls * f0, x0 + side * Ls * f1
+                col = (255, int(235 - 90 * f0), int(220 - 120 * f0), a)
+                dl.rectangle([min(xa, xb), y - th / 2, max(xa, xb), y + th / 2], fill=col)
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 90, 70), 1.6 + 1.6 * b * inten, 3)
+
+
+def _ecg(x):
+    G = lambda m, w: np.exp(-((x - m) / w) ** 2)
+    return 0.16 * G(-0.28, 0.05) - 0.22 * G(-0.05, 0.018) + 1.0 * G(0, 0.014) - 0.38 * G(0.045, 0.018) + 0.3 * G(0.27, 0.06)
+
+
+def heartbeat_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng nhịp tim: đường điện tim mảnh chạy vòng quanh thẻ; 3 nhịp (P-QRS-T) chạy quanh viền, đỉnh nhịp cao theo phổ
+    và bật mạnh khi kick; phía sau mỗi nhịp sáng rồi nhạt dần như màn hình theo dõi tim; đường nền rung nhẹ theo nhạc."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    half = sc.cs * scale / 2 + 22 * s
+    R = int(half + 260 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    N = 720
+    u = np.arange(N) / N
+    th = u * 2 * math.pi
+    ex, ey = _sq_xy(th)
+    nrm = np.hypot(ex, ey)
+    nx, ny = ex / nrm, ey / nrm
+    pos = np.abs((u + 0.25) % 1.0 - 0.5) * 2
+    v = 0.75 * _eq_vals(bars, k, nb, pos) + 0.25 * _eq_vals(bars, k, nb, pos, 1)
+    heads = (t * 0.075 + np.arange(3) / 3) % 1.0
+    disp = 3 * s * np.sin(u * 2 * math.pi * 48 + t * 9) * (0.3 + v)
+    bright = np.full(N, 0.28)
+    for h in heads:
+        d = (u - h + 0.5) % 1.0 - 0.5
+        vh = float(np.interp(abs(((h + 0.25) % 1.0) - 0.5) * 2, np.linspace(0, 1, 8), _eq_vals(bars, k, nb, np.linspace(0, 1, 8))))
+        A = (34 + 80 * min(1.0, vh) * (0.5 + 0.5 * inten) + 40 * b * inten) * s
+        cap = np.where((ex > 0.92) & (lay == 0), 0.45, 1.0)  # cạnh phải sát cột chữ: nhịp thấp hơn
+        disp = disp + A * cap * _ecg(d * 1.6)
+        tr = np.where(d <= 0, np.exp(d / 0.12), np.exp(-d / 0.01))
+        bright = np.maximum(bright, tr)
+    px = R + ex * half + nx * disp
+    py = R + ey * half + ny * disp
+    w = max(2, int(3 * s))
+    for i in range(N):
+        j = (i + 1) % N
+        a = int(240 * eq_a * bright[i])
+        if a < 8:
+            continue
+        dl.line([(px[i], py[i]), (px[j], py[j])], fill=(255, int(150 + 90 * bright[i]), int(140 + 90 * bright[i]), a), width=w)
+    for h in heads:
+        i = int(h * N) % N
+        r = (5 + 4 * b) * s
+        dl.ellipse([px[i] - r, py[i] - r, px[i] + r, py[i] + r], fill=(255, 245, 240, int(255 * eq_a)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 60, 50), 1.8 + 1.8 * b * inten, 3)
+
+
+def embers_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng tàn lửa: tàn lửa cam đỏ liên tục bắn ra từ mép thẻ như đốm thuốc lá bị thổi, kéo vệt ngắn, bay lên và tàn
+    dần; tốc độ và độ sáng theo phổ ở chỗ bắn ra, kick làm cả loạt bắn xa và loé. Mép thẻ có viền than hồng mảnh."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    if not hasattr(sc, "emb"):
+        rng = np.random.default_rng(77)
+        n = 140
+        sc.emb = {"th": rng.uniform(0, 2 * math.pi, n), "P": rng.uniform(1.0, 2.2, n), "ph": rng.uniform(0, 3, n),
+                  "sp": rng.uniform(120, 300, n), "sw": rng.uniform(0, 6.3, n), "sz": rng.uniform(0.6, 1.4, n)}
+    g = sc.emb
+    half = sc.cs * scale / 2 + 10 * s
+    R = int(half + 340 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    q = ((t + g["ph"]) % g["P"]) / g["P"]
+    ex, ey = _sq_xy(g["th"])
+    nrm = np.hypot(ex, ey)
+    pos = np.abs(((g["th"] / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    for i in range(len(q)):
+        qq = q[i]
+        sp = g["sp"][i] * (0.45 + 1.0 * v[i] + 0.5 * b * inten) * s
+        if lay == 0 and ex[i] > 0.5:
+            sp *= 0.4  # bên phải là cột chữ: tàn lửa bay gần
+        dist = sp * (1 - (1 - qq) ** 2) * 1.2
+        def P(dd, qv):
+            return (R + ex[i] * half + ex[i] / nrm[i] * dd + 10 * s * math.sin(t * 3 + g["sw"][i]),
+                    R + ey[i] * half + ey[i] / nrm[i] * dd - qv * qv * 120 * s)
+        x1, y1 = P(dist, qq)
+        q0 = max(0.0, qq - 0.06)
+        x0, y0 = P(sp * (1 - (1 - q0) ** 2) * 1.2, q0)
+        heat = (1 - qq)
+        a = int(250 * eq_a * min(1.0, qq * 8) * heat ** 0.7 * (0.45 + 0.55 * min(1.0, v[i] * 1.4)))
+        if a < 8:
+            continue
+        col = (255, int(120 + 120 * heat ** 2), int(50 + 120 * heat ** 3), a)
+        wd = max(1, int((1.5 + 2.5 * v[i]) * g["sz"][i] * s))
+        dl.line([(x0, y0), (x1, y1)], fill=col, width=wd)
+        r = wd * 0.9
+        dl.ellipse([x1 - r, y1 - r, x1 + r, y1 + r], fill=(255, 235, 200, a))
+    hh = half - 4 * s
+    dl.rounded_rectangle([R - hh, R - hh, R + hh, R + hh], radius=int(18 * s), outline=(255, 110, 70, int((90 + 120 * b * inten) * eq_a)), width=max(1, int(2 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 80, 40), 1.8 + 1.6 * b * inten, 3)
+
+
+def tears_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng giọt lệ: hàng dây sáng mảnh rủ xuống từ mép đáy thẻ, dài theo phổ (trầm ở giữa toả ra hai bên), đầu dây là
+    giọt nước trong suốt; giọt thỉnh thoảng rơi khỏi dây; mép trên có hàng tia ngắn; kick làm dây vọt dài, giọt loé."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    cw = sc.cs * scale
+    N = 36
+    xs = np.linspace(-0.47, 0.47, N)
+    pos = np.abs(xs) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    amp = (260 if lay == 1 else 200) * s * (0.5 + 0.5 * inten)
+    R = int(cw / 2 + 360 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    y0 = R + cw / 2 + 8 * s
+    for i in range(N):
+        L = 8 * s + v[i] ** 1.15 * amp + 18 * b * inten * s
+        x = R + xs[i] * cw
+        a = int(220 * eq_a)
+        dl.line([(x, y0), (x, y0 + L)], fill=(170, 205, 255, int(a * 0.7)), width=max(1, int(1.8 * s)))
+        r = (3 + 4.5 * v[i] + 2.5 * b * inten) * s
+        yt = y0 + L
+        dl.polygon([(x, yt - r * 1.9), (x + r * 0.95, yt + r * 0.1), (x - r * 0.95, yt + r * 0.1)], fill=(205, 228, 255, a))
+        dl.ellipse([x - r, yt - r * 0.9, x + r, yt + r * 1.1], fill=(205, 228, 255, a))
+        dl.ellipse([x - r * 0.45, yt - r * 0.4, x - r * 0.05, yt], fill=(255, 255, 255, a))
+        ph = (t * 0.6 + i * 0.37) % 1.0  # giọt rơi
+        if v[i] > 0.35 and ph < 0.5:
+            yf = yt + ph * 160 * s
+            rf = r * 0.7 * (1 - ph)
+            dl.ellipse([x - rf, yf - rf, x + rf, yf + rf], fill=(205, 228, 255, int(a * (1 - ph * 2))))
+    yt0 = R - cw / 2 - 8 * s
+    for i in range(N):
+        L = 4 * s + v[i] ** 1.2 * amp * 0.35 + 6 * b * inten * s
+        x = R + xs[i] * cw
+        dl.line([(x, yt0), (x, yt0 - L)], fill=(190, 215, 255, int(200 * eq_a)), width=max(1, int(1.6 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (90, 150, 255), 1.5 + 1.6 * b * inten, 2.5)
+
+
+def stage_spot_bg(W, H, seed):
+    """Nền sân khấu tối: sàn hơi sáng, vũng đèn rọi trên sàn giữa khung, sương xanh mờ (nón đèn vẽ động ở lớp không khí)."""
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    u, v = xx / W, yy / H
+    pool = np.exp(-(((u - 0.5) / 0.28) ** 2 + ((v - 0.86) / 0.09) ** 2))
+    floor = np.clip((v - 0.62) / 0.38, 0, 1)
+    lum = 0.05 + 0.5 * pool + 0.06 * floor
+    col = np.stack([70 * lum + 8, 120 * lum + 12, 220 * lum + 25], -1)
+    return Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2)).convert("RGBA")
+
+
+def spotlight_build(sc, cfg, W, H, s, seed):
+    """Đèn rọi: nón sáng từ trên xuống lắc rất nhẹ, bụi sáng li ti trôi trong nón đèn; quầng xanh sau thẻ."""
+    w, h = W // 3, H // 3
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    sc.sp_uv = (xx / w, yy / h)
+    sc.dust_small = particles(W, H, 140, seed + 197, (210, 228, 255), sizes=(2, 3), probs=(.75, .25))
+    Rh = int(sc.cs * 1.2)
+    yy2, xx2 = np.mgrid[0:2 * Rh, 0:2 * Rh].astype(np.float32)
+    dd = np.sqrt((xx2 - Rh) ** 2 + (yy2 - Rh) ** 2) / Rh
+    halo = Image.new("RGBA", (2 * Rh, 2 * Rh), (90, 150, 255, 0))
+    halo.putalpha(Image.fromarray((np.clip(1 - dd, 0, 1) ** 2.4 * 150).astype(np.uint8), "L"))
+    sc.halo = halo
+
+
+def _spot_cone(sc, t, power):
+    uu, vv = sc.sp_uv
+    xc = 0.5 + 0.015 * math.sin(t * 0.35)
+    wd = 0.06 + 0.22 * vv
+    cone = np.clip(1 - np.abs(uu - xc - (vv - 0.1) * 0.01 * math.sin(t * 0.5)) / wd, 0, 1) ** 1.6
+    return cone * power
+
+
+def spotlight_render_back(sc, frame, t, k, b, inten, pulse, power=1.0):
+    W, H, s = sc.W, sc.H, sc.s
+    w, h = W // 3, H // 3
+    flare = 0.0
+    for k0 in noir_shocks(sc, pulse):  # phách mạnh: đèn bừng lên rồi dịu
+        u = (k - k0) / sc.fps
+        if 0 <= u < 0.9:
+            flare = max(flare, (1 - u / 0.9) ** 2)
+    a = np.clip(_spot_cone(sc, t, power) * (0.2 + 0.22 * b * inten + 0.22 * flare), 0, 1)
+    lay = Image.new("RGBA", (w, h), (150, 195, 255, 0))
+    lay.putalpha(Image.fromarray((a * 255).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(2)))
+    frame.alpha_composite(lay.resize((W, H), Image.BILINEAR))
+    if not hasattr(sc, "sp_mask"):  # bụi chỉ hiện trong nón đèn
+        m = _spot_cone(sc, 0, 1.0)
+        sc.sp_mask = Image.fromarray((np.clip(m * 1.6, 0, 1) * 255).astype(np.uint8), "L").resize((W, H), Image.BILINEAR)
+    off = int((t * 10 * s) % H)
+    d = sc.dust_small.crop((0, off, W, off + H))
+    al = ImageChops.multiply(d.getchannel("A"), sc.sp_mask)
+    d.putalpha(al)
+    frame.alpha_composite(scale_alpha(d, min(1.0, power * (0.7 + 0.3 * flare + 0.3 * b))))
+
+
+def spot_card(sc, frame, card, cx, cy, r, t, out=False):
+    """Intro: sân khấu tối, đèn rọi bật lên (chớp nhẹ như bật công tắc) rồi thẻ sáng dần dưới đèn từ bóng tối.
+    Outro (out=True, r: 1 → 0): thẻ tối dần, đèn tắt."""
+    q = r
+    if q <= 0.01:
+        return
+    flick = 1.0
+    if not out and q < 0.35:  # chớp bật đèn
+        flick = 0.55 + 0.45 * abs(math.sin(q * 60))
+    lit = min(1.0, max(0.0, (q - 0.15) / 0.85)) * flick
+    arr = np.asarray(card).astype(np.float32)
+    arr[..., :3] *= 0.15 + 0.85 * lit
+    im = Image.fromarray(arr.astype(np.uint8))
+    sc_ = 1.03 - 0.03 * q
+    if abs(sc_ - 1) > 0.002:
+        im = im.resize((int(card.width * sc_), int(card.height * sc_)), Image.BILINEAR)
+    frame.alpha_composite(scale_alpha(im, min(1.0, q * 2.5)), (int(cx - im.width / 2), int(cy - im.height / 2)))
+
+
+def cl_dimout(sc, im, p, k):
+    """Chuyển cảnh tắt đèn: cả khung tối sầm (còn vệt đèn rọi giữa khung), hơi nhoè, rồi sáng lại."""
+    if p < 0.02:
+        return im
+    W, H = sc.W, sc.H
+    dark = Image.blend(im, Image.new("RGB", (W, H), (2, 4, 10)), 0.78 * p)
+    if p > 0.3:
+        sm = dark.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(2 * p))
+        dark = Image.blend(dark, sm.resize((W, H), Image.BILINEAR), 0.6 * p)
+    t = k / sc.fps
+    c = _spot_cone(sc, t, 1.0) if hasattr(sc, "sp_uv") else None
+    if c is not None:
+        lay = Image.new("RGBA", (W // 3, H // 3), (170, 210, 255, 0))
+        lay.putalpha(Image.fromarray((np.clip(c * 0.5 * p, 0, 1) * 255).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(2)))
+        out = dark.convert("RGBA")
+        out.alpha_composite(lay.resize((W, H), Image.BILINEAR))
+        return out.convert("RGB")
+    return dark
+
+
 def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     F = cfg["fonts"]
     s = W / 1920
@@ -3311,6 +4414,8 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     sc.atmos, sc.eq_style, sc.transition, sc.intro_reveal = th["atmosphere"], th["eq_style"], th["transition"], th["intro_reveal"]
     sc.glow_col = hex_rgb(th["glow"])
     sc.punch = bool(cfg.get("punch", th.get("punch", False)))
+    sc.punch_text = bool(cfg.get("punch_text", th.get("punch_text", True)))  # False: giật theo kick chỉ ở phần ảnh
+    sc.bounce = float(cfg.get("bounce", th.get("bounce", 1.0)))
     m = int(90 * s)
     sc.margin = m
     bgsrc = th["background"]
@@ -3323,6 +4428,18 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     elif bgsrc in ("mono-smoke", "mono-moon"):
         bg = mono_sky_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7), "moon" if bgsrc == "mono-moon" else "smoke")
         sc.drift, sc.bg_pulse = 0.12, 0.25
+    elif bgsrc == "caustic-sea":
+        bg = caustic_sea_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
+        sc.drift, sc.bg_pulse = 0.12, 0.3
+    elif bgsrc == "red-smoke":
+        bg = red_smoke_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
+        sc.drift, sc.bg_pulse = 0.1, 0.0  # nền giữ yên, không bừng theo nhạc
+    elif bgsrc == "stage-spot":
+        bg = stage_spot_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
+        sc.drift, sc.bg_pulse = 0.08, 0.25
+    elif bgsrc == "sheer-curtain":
+        bg = sheer_curtain_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
+        sc.drift, sc.bg_pulse = 0.1, 0.3
     elif bgsrc == "sequin-night":
         bg = sequin_night_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
         bg = bg.filter(ImageFilter.GaussianBlur(12 * s)).point(lambda v: int(v * 0.55))  # mềm + tối như bản người dùng chọn
@@ -3415,6 +4532,14 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
         blinds_build(sc, cfg, W, H, s, cfg.get("seed", 7))
     if sc.atmos in ("smoke", "moonsky"):
         mono_build(sc, cfg, W, H, s, cfg.get("seed", 7))
+    if sc.atmos == "underwater":
+        underwater_build(sc, cfg, W, H, s, cfg.get("seed", 7))
+    if sc.atmos == "sheer":
+        sheer_build(sc, cfg, W, H, s, cfg.get("seed", 7))
+    if sc.atmos == "smokedrift":
+        smokedrift_build(sc, cfg, W, H, s, cfg.get("seed", 7))
+    if sc.atmos == "spotlight":
+        spotlight_build(sc, cfg, W, H, s, cfg.get("seed", 7))
     if sc.atmos == "lamp":
         lamp_build(sc, cfg, W, H, s, cfg.get("seed", 7))
     if sc.atmos == "stars":
@@ -3653,6 +4778,15 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     elif sc.atmos in ("smoke", "moonsky"):
         mono_render_back(sc, frame, t, k, b, inten, pulse)
         g = sc.accent
+    elif sc.atmos == "underwater":
+        underwater_render_back(sc, frame, t, k, b, inten, pulse)
+    elif sc.atmos == "sheer":
+        sheer_render_back(sc, frame, t, k, b, inten, pulse)
+    elif sc.atmos == "smokedrift":
+        smokedrift_render_back(sc, frame, t, k, b, inten, pulse)
+    elif sc.atmos == "spotlight":
+        spotlight_render_back(sc, frame, t, k, b, inten, pulse)
+        g = sc.accent
     elif sc.atmos == "lamp":
         lamp_render_back(sc, frame, t, k, b, inten, pulse)
         g = sc.accent
@@ -3699,20 +4833,21 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     cs = sc.cs
     tx_, ty_ = sc.pos[lay]
     yaw = pitch = 0.0
-    scale = 1 + 0.028 * b * inten
+    scale = 1 + 0.028 * b * inten * sc.bounce
     eq_a = 1.0
+    sc.pulse_arr = pulse
     reveal = scan_r = None
     card = sc.card_full
     drop_u = None
     wipe_p = (1.0, 1.0, 1.0)
-    if intro and sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds", "focus"):
+    if intro and sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite"):
         cx0, cy0 = W / 2, H / 2
         if t_in < 1.7:  # tia sáng quét từ trên xuống / giọt nước rơi rồi sóng loang làm thẻ hiện ra
             scan_r = ease_io((t_in - 0.2) / 1.4)
             if sc.intro_reveal == "drop":
                 scan_r = min(1.0, max(0.0, (t_in - 0.35) / 1.3))
                 drop_u = t_in / 0.35 if t_in < 0.35 else None
-            elif sc.intro_reveal in ("paint", "burn", "spot", "blinds", "focus"):  # nét cọ quét thẻ lên / thẻ cháy lộ ra
+            elif sc.intro_reveal in ("paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite"):  # nét cọ quét thẻ lên / thẻ cháy lộ ra
                 scan_r = min(1.0, max(0.0, (t_in - 0.15) / 1.5))
             elif sc.intro_reveal == "wipe":  # kính mờ hiện ra rồi được lau dần
                 scan_r = ease_io((t_in - 0.3) / 1.35)
@@ -3785,7 +4920,7 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
             yaw, pitch = 14 * (1 - u), -7 * (1 - u)
         else:  # tan thành ô pixel / tia quét ngược lên (ngược intro)
             tx_, ty_ = W / 2, H / 2
-            if sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds", "focus"):
+            if sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite"):
                 scan_r = max(0.0, t_out)
                 wipe_p = (1.0, min(1.0, t_out / 0.45), min(1.0, max(0.0, (t_out - 0.45) / 0.55)))
             else:
@@ -3798,13 +4933,16 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     dxs, dys = shake_xy(t, 5 * s * b * inten * (0.4 if sc.punch else 1.0))
     cx, cy = tx_ + dxs, ty_ + dys
 
-    if sc.atmos in ("rain-glass", "ink", "ember", "noir", "silk", "stars", "blinds", "smoke", "moonsky", "lamp") and reveal is None and scan_r is None:
+    if sc.atmos in ("rain-glass", "ink", "ember", "noir", "silk", "stars", "blinds", "smoke", "moonsky", "lamp", "underwater", "sheer", "spotlight", "smokedrift") and reveal is None and scan_r is None:
         amber_halo(sc, frame, cx, cy, scale, b, inten, min(1.0, 0.3 + eq_a))
     # sóng nhạc sọc hai bên thẻ
     if sc.eq_style == "scope" and reveal is None and scan_r is None and not intro and not outro:
         noir_shock(sc, frame, k, cx, cy, scale, pulse)
     if eq_a > 0.01 and sc.eq_style == "brush":  # dải cọ ở đáy, không phụ thuộc thẻ
         brush_eq(sc, frame, bars, k, lay, inten, eq_a)
+    elif eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style in ("bubbles", "pearls", "mirror", "veil", "chandelier", "glitter", "capsule", "bokeh", "flare", "keys", "notes", "tears", "slats", "heartbeat", "embers"):
+        {"slats": slats_eq, "heartbeat": heartbeat_eq, "embers": embers_eq, "keys": keys_eq, "notes": notes_eq, "tears": tears_eq, "capsule": capsule_eq, "bokeh": bokeh_eq, "flare": flare_eq, "bubbles": bubbles_eq, "pearls": pearls_eq, "mirror": mirror_eq, "veil": veil_eq, "chandelier": chandelier_eq,
+         "glitter": glitter_eq}[sc.eq_style](sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a)
     elif eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style == "swarm":  # đom đóm bay quanh thẻ
         swarm_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a)
     elif eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style in ("rays", "rings"):  # tia / vòng lan quanh thẻ
@@ -3866,6 +5004,14 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
         wipe_card(sc, frame, card, cx, cy, *wipe_p)
     elif scan_r is not None and sc.intro_reveal == "blinds":
         blinds_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
+    elif scan_r is not None and sc.intro_reveal == "ignite":
+        ignite_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
+    elif scan_r is not None and sc.intro_reveal == "stagelight":
+        spot_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
+    elif scan_r is not None and sc.intro_reveal == "curtain":
+        curtain_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
+    elif scan_r is not None and sc.intro_reveal == "surface":
+        surface_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
     elif scan_r is not None and sc.intro_reveal == "focus":
         focus_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
     elif scan_r is not None and sc.intro_reveal == "spot":
@@ -3966,7 +5112,14 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
         ember_render_front(sc, frame, t, k)
     im = frame.convert("RGB")
     if sc.punch and not intro and not outro:  # giật ảnh theo kick
-        im = cl_punch(sc, im, float(pulse[k]) ** 2 * (0.3 + 0.7 * inten), k)
+        pim = cl_punch(sc, im, float(pulse[k]) ** 2 * (0.3 + 0.7 * inten), k)
+        if not sc.punch_text and lay == 0 and pim is not im:  # chỉ giật phần ảnh, giữ yên cột tên bài + lời
+            if not hasattr(sc, "_pmask"):
+                x0 = sc.text_x - 70 * s
+                ramp = np.clip((x0 - np.arange(sc.W)) / (50 * s), 0, 1)
+                sc._pmask = Image.fromarray((np.tile(ramp, (sc.H, 1)) * 255).astype(np.uint8), "L")
+            pim = Image.composite(pim, im, sc._pmask)
+        im = pim
     # chuyển cảnh quanh mốc đổi bố cục
     half_w = int(0.4 * fps)
     for sw in sc.cl_sw:
@@ -3974,6 +5127,14 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
             p = 1 - abs(k - sw) / half_w
             if sc.transition == "glitch":
                 im = cl_glitch(sc, im, p * p * (3 - 2 * p), k)
+            elif sc.transition == "smolder":
+                im = cl_smolder(sc, im, p * p * (3 - 2 * p), k)
+            elif sc.transition == "dimout":
+                im = cl_dimout(sc, im, p * p * (3 - 2 * p), k)
+            elif sc.transition == "glint":
+                im = cl_glint(sc, im, p * p * (3 - 2 * p), k)
+            elif sc.transition == "liquid":
+                im = cl_liquid(sc, im, p * p * (3 - 2 * p), k)
             elif sc.transition == "defocus":
                 im = cl_defocus(sc, im, p * p * (3 - 2 * p))
             elif sc.transition == "flicker":
