@@ -1122,7 +1122,7 @@ CL_THEMES = {
     "ember-noir": {"background": "red-smoke", "atmosphere": "smokedrift", "eq_style": "embers", "transition": "smolder",
                    "intro_reveal": "ignite", "accent": "#ff8a5c", "glow": "#ffd2b8", "punch": True, "punch_text": False,
                    "bounce": 2.4, "fx": {"rgb_split": 0, "flash": 0.0}},
-    "piano-stage": {"background": "stage-spot", "atmosphere": "spotlight", "eq_style": "notes", "transition": "dimout",
+    "piano-stage": {"background": "stage-spot", "atmosphere": "stars", "eq_style": "notes", "transition": "dimout",
                     "intro_reveal": "stagelight", "accent": "#8fbfff", "glow": "#d6e6ff", "punch": True, "bounce": 2.4,
                     "fx": {"rgb_split": 0, "flash": 0.12}},
     "gold-curtain": {"background": "sheer-curtain", "atmosphere": "sheer", "eq_style": "glitter", "transition": "glint",
@@ -4312,11 +4312,20 @@ def stage_spot_bg(W, H, seed):
     """Nền sân khấu tối: sàn hơi sáng, vũng đèn rọi trên sàn giữa khung, sương xanh mờ (nón đèn vẽ động ở lớp không khí)."""
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     u, v = xx / W, yy / H
+    cone = np.clip(1 - np.abs(u - 0.5) / (0.06 + 0.22 * v), 0, 1) ** 1.6  # nón đèn tĩnh (người dùng chọn nền này)
     pool = np.exp(-(((u - 0.5) / 0.28) ** 2 + ((v - 0.86) / 0.09) ** 2))
     floor = np.clip((v - 0.62) / 0.38, 0, 1)
-    lum = 0.05 + 0.5 * pool + 0.06 * floor
+    lum = 0.05 + 0.25 * cone + 0.55 * pool + 0.06 * floor
     col = np.stack([70 * lum + 8, 120 * lum + 12, 220 * lum + 25], -1)
-    return Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2)).convert("RGBA")
+    im = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)).convert("RGBA")
+    rng = np.random.default_rng(19)
+    d = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    dd = ImageDraw.Draw(d)
+    for _ in range(260):  # bụi sáng trong nón đèn
+        x, y, r = rng.normal(0.5, 0.12) * W, rng.uniform(0.05, 0.85) * H, rng.uniform(1, 3)
+        dd.ellipse([x - r, y - r, x + r, y + r], fill=(200, 225, 255, int(rng.uniform(40, 150))))
+    im.alpha_composite(d.filter(ImageFilter.GaussianBlur(0.8)))
+    return im.filter(ImageFilter.GaussianBlur(2))
 
 
 def spotlight_build(sc, cfg, W, H, s, seed):

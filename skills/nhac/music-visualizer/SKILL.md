@@ -160,8 +160,9 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
   - `"gold-curtain"` (ảnh bìa vàng ấm): nền `sheer-curtain` (rèm voan ngược sáng), atmosphere `sheer` (nếp rèm lay,
     nắng sau rèm bừng theo phách, bụi vàng); sóng `glitter` (vành kim tuyến xoay quanh thẻ, sao 4 cánh nhấp nháy, kick
     bung ra); intro `curtain` (rèm kéo mở từ giữa, mép lấp lánh; outro khép lại); chuyển cảnh `glint` (dải nắng chéo).
-  - `"piano-stage"` (ảnh bìa xanh đêm, đàn piano; ballad): nền `stage-spot` (sân khấu tối, vũng đèn), atmosphere
-    `spotlight` (nón đèn rọi lắc nhẹ, bụi trong nón, bừng ở phách mạnh); sóng `notes` (**nốt nhạc bay ra từ mép thẻ rồi
+  - `"piano-stage"` (ảnh bìa xanh đêm, đàn piano; ballad): nền `stage-spot` (sân khấu tối, nón đèn tĩnh từ trên,
+    vũng đèn trên sàn, bụi sáng), atmosphere `stars` (**sao lấp lánh — nền người dùng chọn; đừng đổi sang
+    `spotlight`**, người dùng bắt lỗi "nền của tao đâu"); sóng `notes` (**nốt nhạc bay ra từ mép thẻ rồi
     trôi lên**, vành chấm sáng mảnh); intro `stagelight` (đèn bật chớp, thẻ sáng dần; outro tắt đèn); chuyển cảnh
     `dimout` (tắt đèn sân khấu rồi sáng lại).
   - `"ember-noir"` (ảnh bìa đỏ tối, noir): nền `red-smoke` (khói đỏ rượu, **giữ yên, không bừng theo nhạc**),
@@ -241,6 +242,8 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
    Người dùng muốn sáng tạo thật sự: **tham khảo mẫu lyric video/visualizer trên mạng trước** rồi mới thiết kế.
    Gửi ảnh từng bước cho người dùng xem (giao diện thử → khung có lời → video); họ không ưng sẽ báo.
    Thử thoải mái, chỉ ghi vào skill kiểu người dùng ưng; không ghi chú kiểu nào bị chê.
+   Bản full phải giữ **đúng nền + atmosphere người dùng đã duyệt** trong ảnh/clip thử. Trước khi dựng full, chụp 1
+   khung bằng cấu hình full đặt cạnh khung đã duyệt; khác nền là sửa trước khi dựng.
 5. Đoạn rap không có lời: để trống, thẻ thả trôi giữa khung (hoặc nháy theo nhạc bằng `flash_ranges` nếu người
    dùng muốn); chỉ đoạn có vocal mới chạy chữ.
 6. Giao file: crf 16, cắt 400 MB, kiểm md5; báo giờ theo giờ Việt Nam. Cắt đúng tên mà `ghep.bat` của người dùng
