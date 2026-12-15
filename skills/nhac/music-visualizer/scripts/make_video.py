@@ -1119,6 +1119,12 @@ CL_THEMES = {
     # thẻ; intro/outro bật/tắt đèn; chuyển cảnh tắt đèn sân khấu
     # rèm voan kim tuyến (bài "Vô Ý Nhưng Thật Lòng", ảnh bìa vàng ấm): rèm voan ngược sáng lay nhẹ, bụi vàng; vành
     # kim tuyến xoay quanh thẻ; intro/outro rèm kéo mở/khép; chuyển cảnh vệt nắng chéo
+    # cực quang bông tuyết (bài "Lạc Đường x Anh Khác Hay Em Khác", ảnh bìa pha lê băng): trời đêm sao, cực quang
+    # uốn lượn chậm (không bừng theo nhạc, dịu sau cột chữ); bông tuyết bay quanh thẻ; chỉ thẻ giật theo kick;
+    # intro/outro băng giá tan / phủ thẻ; chuyển cảnh đóng băng từ mép khung
+    "aurora-snow": {"background": "aurora-sky", "atmosphere": "aurora", "eq_style": "snowflakes", "transition": "freeze",
+                    "intro_reveal": "frost", "accent": "#8fe6f0", "glow": "#dffaff", "punch": True, "punch_text": False,
+                    "bounce": 2.4, "fx": {"rgb_split": 0, "flash": 0.0}},
     "ember-noir": {"background": "red-smoke", "atmosphere": "smokedrift", "eq_style": "embers", "transition": "smolder",
                    "intro_reveal": "ignite", "accent": "#ff8a5c", "glow": "#ffd2b8", "punch": True, "punch_text": False,
                    "bounce": 2.4, "fx": {"rgb_split": 0, "flash": 0.0}},
@@ -3966,6 +3972,262 @@ def cl_smolder(sc, im, p, k):
     return Image.blend(out.convert("RGB"), Image.new("RGB", (W, H), (255, 140, 80)), 0.12 * fl * p)
 
 
+def aurora_sky_bg(W, H, seed):
+    """Nền trời đêm cực quang (tĩnh): xanh đen sáng dần xuống dưới, sao li ti; dải cực quang vẽ động ở lớp không khí."""
+    rng = np.random.default_rng(seed + 5)
+    yy = np.mgrid[0:H, 0:W][0].astype(np.float32) / H
+    base = np.zeros((H, W, 3), np.float32) + np.array([4, 8, 20], np.float32) + yy[..., None] * np.array([6, 14, 30], np.float32)
+    st = Image.new("L", (W, H), 0)
+    sd = ImageDraw.Draw(st)
+    for _ in range(int(500 * W * H / (2100 * 1180))):
+        x, y, r = rng.uniform(0, W), rng.uniform(0, H * 0.8), rng.uniform(0.6, 1.8)
+        sd.ellipse([x - r, y - r, x + r, y + r], fill=int(rng.uniform(80, 255)))
+    base += np.asarray(st).astype(np.float32)[..., None] / 255 * 180
+    return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1)).convert("RGBA")
+
+
+def aurora_build(sc, cfg, W, H, s, seed):
+    """Cực quang: 3 dải sáng xanh ngọc / xanh lam uốn lượn chậm, rèm sáng dọc rủ xuống từ dải, gợn trôi ngang."""
+    w, h = W // 4, H // 4
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    sc.au_uv = (xx / w, yy / h)
+    sc.au_n = _fbm_img(w * 3, h, 75, 4, seed + 5)
+    sc.dust_small = particles(W, H, 90, seed + 223, (200, 240, 255), sizes=(2, 3), probs=(.8, .2))
+    Rh = int(sc.cs * 1.2)
+    yy2, xx2 = np.mgrid[0:2 * Rh, 0:2 * Rh].astype(np.float32)
+    dd = np.sqrt((xx2 - Rh) ** 2 + (yy2 - Rh) ** 2) / Rh
+    halo = Image.new("RGBA", (2 * Rh, 2 * Rh), (90, 200, 230, 0))
+    halo.putalpha(Image.fromarray((np.clip(1 - dd, 0, 1) ** 2.4 * 130).astype(np.uint8), "L"))
+    sc.halo = halo
+
+
+def aurora_render_back(sc, frame, t, k, b, inten, pulse):
+    W, H, s = sc.W, sc.H, sc.s
+    u, v = sc.au_uv
+    h, w = u.shape
+    off = int((t * 6) % (2 * w))
+    n = sc.au_n[:, off:off + w]
+    acc = np.zeros((h, w, 3), np.float32)
+    for kk, (yc, colr, sp) in enumerate(((0.32, (60, 200, 220), 0.22), (0.45, (80, 140, 255), -0.16), (0.25, (120, 230, 200), 0.12))):
+        yl = yc + 0.08 * np.sin(u * 6.3 * (1 + kk * 0.4) + kk + t * sp) + 0.05 * (n - 0.5)
+        band = np.exp(-((v - yl) / 0.05) ** 2)
+        curtain = np.clip((yl + 0.22 - v) / 0.22, 0, 1) * (v < yl + 0.22) * (v > yl - 0.02) * 0.5 * \
+            (0.6 + 0.4 * np.sin(u * 90 + n * 20 + t * 0.6 * (kk + 1)))
+        acc += (band * 0.9 + curtain * 0.5)[..., None] * np.array(colr, np.float32) * (0.6 + 0.6 * n)[..., None]
+    acc = acc * 1.25
+    a = np.clip(acc.max(-1) / 170.0, 0, 1)
+    kk_ = min(k, len(sc.cl_lay) - 1)
+    if int(sc.cl_lay[kk_]) == 0:  # bố cục có cột chữ: cực quang dịu sau tên bài + lời cho dễ đọc
+        if not hasattr(sc, "_au_txt"):
+            x0 = (sc.text_x - 60 * s) / W
+            sc._au_txt = 1 - 0.35 * np.clip((u - x0) / 0.05, 0, 1) * np.clip((0.75 - v) / 0.1, 0, 1)
+        a = a * sc._au_txt
+    rgb = np.clip(acc / np.maximum(a[..., None], 1e-3), 0, 255)
+    lay = Image.fromarray(np.dstack([rgb, a * 255]).astype(np.uint8), "RGBA").filter(ImageFilter.GaussianBlur(1.5))
+    frame.alpha_composite(lay.resize((W, H), Image.BILINEAR))
+    off2 = int((t * 14 * s) % H)
+    frame.alpha_composite(scale_alpha(sc.dust_small.crop((0, off2, W, off2 + H)), 0.5))
+
+
+def icicles_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng gai băng: gai băng nhọn trong suốt mọc ra từ 4 cạnh thẻ, dài theo phổ (trầm ở giữa cạnh), viền sáng + sống
+    gai sáng trắng; kick làm cả vành gai vọt dài và loé xanh."""
+    s = sc.s
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    half = sc.cs * scale / 2 + 8 * s
+    N = 72
+    ex, ey, pos = _sq_dirs(N)
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    amp = (150 if lay == 1 else 120) * s * (0.5 + 0.5 * inten)
+    R = int(half + amp * 1.6 + 60 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    for i in range(N):
+        nx, ny = ex[i], ey[i]
+        nrm = math.hypot(nx, ny)
+        dx, dy = nx / nrm, ny / nrm
+        L = 8 * s + v[i] ** 1.1 * amp + 30 * b * inten * s
+        if lay == 0 and nx > 0.9:
+            L = min(L, 70 * s)
+        bx, by = R + nx * half, R + ny * half
+        wd = (7 + 5 * v[i]) * s
+        px, py = -dy, dx
+        tip = (bx + dx * L, by + dy * L)
+        a = int(210 * eq_a * (0.5 + 0.5 * min(1.0, v[i] * 1.4)))
+        dl.polygon([(bx + px * wd, by + py * wd), tip, (bx - px * wd, by - py * wd)], fill=(150, 210, 255, int(a * 0.45)),
+                   outline=(220, 245, 255, a))
+        dl.line([(bx, by), tip], fill=(245, 252, 255, a), width=max(1, int(1.6 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (90, 190, 255), 1.5 + 1.6 * b * inten, 3)
+
+
+def snowflakes_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng bông tuyết: bông tuyết 6 cánh liên tục bay ra từ mép thẻ, xoay chậm, trôi xuống và tan; cỡ + độ sáng theo
+    phổ ở chỗ sinh ra, kick đẩy cả loạt bay xa. Viền chấm băng mảnh ôm thẻ."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    if not hasattr(sc, "snf"):
+        rng = np.random.default_rng(61)
+        n = 80
+        sc.snf = {"th": rng.uniform(0, 2 * math.pi, n), "P": rng.uniform(2.2, 4.0, n), "ph": rng.uniform(0, 4, n),
+                  "out": rng.uniform(50, 140, n), "rot": rng.uniform(-1.5, 1.5, n), "a0": rng.uniform(0, 6.3, n)}
+    g = sc.snf
+    half = sc.cs * scale / 2 + 12 * s
+    R = int(half + 260 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    q = ((t + g["ph"]) % g["P"]) / g["P"]
+    ex, ey = _sq_xy(g["th"])
+    nrm = np.hypot(ex, ey)
+    pos = np.abs(((g["th"] / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    for i in range(len(q)):
+        qq = q[i]
+        out = g["out"][i] * (0.4 + 0.9 * v[i]) + 40 * b * inten
+        if lay == 0 and ex[i] > 0.5:
+            out *= 0.4
+        d = half + out * s * (1 - (1 - min(1.0, qq * 2)) ** 2)
+        x = R + ex[i] * half + ex[i] / nrm[i] * (d - half)
+        y = R + ey[i] * half + ey[i] / nrm[i] * (d - half) + qq * 60 * s
+        sz = (8 + 14 * v[i] * (0.5 + 0.5 * inten) + 4 * b) * s
+        a = int(235 * eq_a * min(1.0, qq * 6) * (1 - qq) ** 0.9 * (0.5 + 0.5 * min(1.0, v[i] * 1.4)))
+        if a < 8:
+            continue
+        ang = g["a0"][i] + t * g["rot"][i]
+        col = (225, 242, 255, a)
+        w = max(1, int(1.6 * s))
+        for j in range(6):
+            aa = ang + j * math.pi / 3
+            x2, y2 = x + math.cos(aa) * sz, y + math.sin(aa) * sz
+            dl.line([(x, y), (x2, y2)], fill=col, width=w)
+            for f in (0.55,):
+                mx, my = x + math.cos(aa) * sz * f, y + math.sin(aa) * sz * f
+                for sgn in (-1, 1):
+                    dl.line([(mx, my), (mx + math.cos(aa + sgn * 0.8) * sz * 0.35, my + math.sin(aa + sgn * 0.8) * sz * 0.35)], fill=col, width=w)
+    N = 150
+    exx, eyy, poss = _sq_dirs(N)
+    vv = 0.8 * _eq_vals(bars, k, nb, poss) + 0.2 * _eq_vals(bars, k, nb, poss, 1)
+    for i in range(N):
+        dd = half + (4 + 18 * vv[i] + 8 * b * inten) * s
+        r = (1.2 + 2 * vv[i]) * s
+        x, y = R + exx[i] * dd, R + eyy[i] * dd
+        dl.ellipse([x - r, y - r, x + r, y + r], fill=(215, 240, 255, int(220 * eq_a)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (110, 200, 255), 1.6 + 1.5 * b * inten, 2.5)
+
+
+def auroraring_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng vành cực quang: dải sáng mềm xanh ngọc → xanh lam ôm quanh thẻ, mép ngoài gợn thành rèm sáng dọc theo phổ
+    (chỗ nhạc mạnh rèm dài và sáng), cả vành trôi màu chậm; kick làm vành bung ra và sáng lên."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    half = sc.cs * scale / 2 + 10 * s
+    R = int(half + 230 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    N = 220
+    ex, ey, pos = _sq_dirs(N)
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    for i in range(N):
+        nrm = math.hypot(ex[i], ey[i])
+        dx, dy = ex[i] / nrm, ey[i] / nrm
+        L = (10 + 120 * v[i] ** 1.2 * (0.5 + 0.5 * inten) + 30 * b * inten) * s
+        if lay == 0 and ex[i] > 0.9:
+            L = min(L, 60 * s)
+        bx, by = R + ex[i] * half, R + ey[i] * half
+        hue = 0.5 + 0.5 * math.sin(i / N * 2 * math.pi * 2 + t * 0.7)
+        col = (int(60 + 60 * hue), int(200 - 60 * hue), int(220 + 35 * hue))
+        steps = 6
+        for j in range(steps):
+            f0, f1 = j / steps, (j + 1) / steps
+            a = int(200 * eq_a * (1 - f0) ** 1.5 * (0.5 + 0.5 * min(1.0, v[i] * 1.5)))
+            dl.line([(bx + dx * L * f0, by + dy * L * f0), (bx + dx * L * f1, by + dy * L * f1)], fill=col + (a,), width=max(2, int(4 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (80, 220, 220), 1.8 + 1.8 * b * inten, 3.5)
+
+
+def _frost_tex(w, h, seed):
+    """Vân băng giá (L 0..1): nhánh lá dương xỉ mảnh toả từ nhiều mầm + hạt băng li ti."""
+    rng = np.random.default_rng(seed)
+    img = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(img)
+
+    def branch(x, y, ang, L, depth):
+        if depth == 0 or L < 3:
+            return
+        x2, y2 = x + math.cos(ang) * L, y + math.sin(ang) * L
+        d.line([(x, y), (x2, y2)], fill=int(90 + 40 * depth), width=1)
+        n = max(2, int(L / 7))
+        for j in range(1, n):
+            t = j / n
+            px, py = x + (x2 - x) * t, y + (y2 - y) * t
+            for sg in (-1, 1):
+                branch(px, py, ang + sg * rng.uniform(0.9, 1.1), L * 0.3 * (1 - t * 0.5), depth - 1)
+        branch(x2, y2, ang + rng.uniform(-0.3, 0.3), L * 0.6, depth - 1)
+    for _ in range(28):
+        x0, y0 = rng.uniform(0, w), rng.uniform(0, h)
+        for _ in range(3):
+            branch(x0, y0, rng.uniform(0, 2 * math.pi), rng.uniform(w * 0.08, w * 0.2), 3)
+    a = np.asarray(img.filter(ImageFilter.GaussianBlur(0.6))).astype(np.float32) / 255
+    a = np.maximum(a, rng.random((h, w)).astype(np.float32) ** 18 * 0.9)
+    return a
+
+
+def frost_card(sc, frame, card, cx, cy, r, t, out=False):
+    """Intro: thẻ hiện ra dưới lớp băng giá — băng phủ trắng xanh tan dần từ tâm ra mép (mép tan lấp lánh), thẻ rõ
+    dần. Outro (out=True, r: 1 → 0): băng bò từ mép vào phủ kín thẻ rồi thẻ mờ tắt."""
+    q = r
+    if q <= 0.01:
+        return
+    s = sc.s
+    w, h = card.size
+    if not hasattr(sc, "_frost_c"):
+        sc._frost_c = _frost_tex(w // 2, h // 2, 13)
+        yy, xx = np.mgrid[0:h // 2, 0:w // 2].astype(np.float32)
+        sc._frost_d = np.hypot(xx - w / 4, yy - h / 4) / (math.hypot(w, h) / 4)
+    e = q * q * (3 - 2 * q)
+    melt = np.clip((e * 1.25 - sc._frost_d + 0.12 * (sc._frost_c - 0.3)) / 0.12, 0, 1)  # 1 = đã tan
+    cov = 1 - melt
+    piece = card.copy()
+    piece = scale_alpha(piece, min(1.0, 0.25 + 0.75 * e))
+    frame.alpha_composite(piece, (int(cx - w / 2), int(cy - h / 2)))
+    ice = np.clip(0.55 * cov + sc._frost_c * cov * 0.9, 0, 1)
+    edge = np.exp(-((melt - 0.5) / 0.18) ** 2) * (cov > 0.02)
+    rgba = np.zeros((h // 2, w // 2, 4), np.float32)
+    rgba[..., 0], rgba[..., 1], rgba[..., 2] = 215 + 40 * edge, 235 + 20 * edge, 255
+    rgba[..., 3] = np.clip(ice * 235 + edge * 200, 0, 255) * min(1.0, q * 4)
+    lay = Image.fromarray(rgba.astype(np.uint8), "RGBA").resize((w, h), Image.BILINEAR)
+    cm = card.getchannel("A")
+    lay.putalpha(ImageChops.multiply(lay.getchannel("A"), cm))
+    _tint_glow(frame, lay, int(cx - w / 2), int(cy - h / 2), (150, 215, 255), 1.2, 3)
+
+
+def cl_freeze(sc, im, p, k):
+    """Chuyển cảnh đóng băng: vân băng giá bò vào từ 4 mép khung phủ trắng xanh, khung hơi nhoè và lạnh màu, rồi tan."""
+    if p < 0.02:
+        return im
+    W, H = sc.W, sc.H
+    w, h = W // 3, H // 3
+    if not hasattr(sc, "_frz"):
+        sc._frz = _frost_tex(w, h, 29)
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        sc._frz_d = np.minimum(np.minimum(xx / w, 1 - xx / w), np.minimum(yy / h, 1 - yy / h)) * 2  # 0 ở mép → 1 giữa
+    reach = p * 1.1
+    cov = np.clip((reach - sc._frz_d + 0.15 * sc._frz) / 0.15, 0, 1)
+    a = np.clip(cov * (0.35 + 0.8 * sc._frz), 0, 1) * p
+    out = im
+    if p > 0.3:
+        sm = im.resize((w, h), Image.BILINEAR).filter(ImageFilter.GaussianBlur(1.5 * p))
+        out = Image.blend(im, sm.resize((W, H), Image.BILINEAR), 0.5 * p)
+    out = Image.blend(out, Image.new("RGB", (W, H), (170, 210, 245)), 0.1 * p).convert("RGBA")
+    lay = Image.new("RGBA", (w, h), (230, 245, 255, 0))
+    lay.putalpha(Image.fromarray((a * 230).astype(np.uint8), "L"))
+    out.alpha_composite(lay.resize((W, H), Image.BILINEAR))
+    return out.convert("RGB")
+
+
 def curtain_card(sc, frame, card, cx, cy, r, t, out=False):
     """Intro: thẻ hiện ra như rèm kéo mở từ giữa sang hai bên — hai nửa trượt ra lộ dần, mép mở có vệt sáng vàng
     lấp lánh, thẻ hơi phóng nhẹ về cỡ thật. Outro (out=True, r: 1 → 0): rèm khép vào giữa rồi tắt."""
@@ -4220,6 +4482,952 @@ def heartbeat_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
     _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 60, 50), 1.8 + 1.8 * b * inten, 3)
 
 
+def _petal_poly(x, y, ln, wd, ang, n=10):
+    """Đa giác cánh hoa (hình giọt dài) tâm gốc tại (x,y), hướng ang."""
+    ca, sa = math.cos(ang), math.sin(ang)
+    pts = []
+    for j in range(n + 1):
+        u = j / n
+        r = wd * math.sin(math.pi * u) * (1 - 0.35 * u)
+        pts.append((u * ln, r))
+    for j in range(n, -1, -1):
+        u = j / n
+        r = wd * math.sin(math.pi * u) * (1 - 0.35 * u)
+        pts.append((u * ln, -r))
+    return [(x + px * ca - py * sa, y + px * sa + py * ca) for px, py in pts]
+
+
+def petals_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng cánh hoa: cánh hoa lục bình tím hồng liên tục bay ra từ mép thẻ, xoay chậm, trôi xa theo phổ ở chỗ bay ra
+    rồi mờ dần; kick làm cả loạt bung xa; mép thẻ có viền chấm hoa nhỏ."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    if not hasattr(sc, "pet"):
+        rng = np.random.default_rng(31)
+        n = 110
+        sc.pet = {"th": rng.uniform(0, 2 * math.pi, n), "P": rng.uniform(1.6, 3.0, n), "ph": rng.uniform(0, 3, n),
+                  "sp": rng.uniform(110, 260, n), "rot": rng.uniform(-2.5, 2.5, n), "a0": rng.uniform(0, 6.3, n),
+                  "sz": rng.uniform(0.7, 1.3, n), "c": rng.uniform(0, 1, n)}
+    g = sc.pet
+    half = sc.cs * scale / 2 + 10 * s
+    R = int(half + 360 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    q = ((t + g["ph"]) % g["P"]) / g["P"]
+    ex, ey = _sq_xy(g["th"])
+    nrm = np.hypot(ex, ey)
+    pos = np.abs(((g["th"] / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    for i in range(len(q)):
+        qq = q[i]
+        sp = g["sp"][i] * (0.4 + 1.1 * v[i] + 0.6 * b * inten) * s
+        if lay == 0 and ex[i] > 0.5:
+            sp *= 0.35
+        dist = sp * (1 - (1 - qq) ** 2) * 1.3
+        x = R + ex[i] * half + ex[i] / nrm[i] * dist + 14 * s * math.sin(t * 1.7 + g["a0"][i])
+        y = R + ey[i] * half + ey[i] / nrm[i] * dist + qq * 40 * s
+        a = int(235 * eq_a * min(1.0, qq * 7) * (1 - qq) ** 0.8 * (0.5 + 0.5 * min(1.0, v[i] * 1.5)))
+        if a < 8:
+            continue
+        ln = (16 + 14 * v[i]) * g["sz"][i] * s
+        ang = g["a0"][i] + t * g["rot"][i]
+        c = g["c"][i]
+        col = (int(205 + 40 * c), int(160 + 40 * (1 - c)), 255, a)
+        dl.polygon(_petal_poly(x - math.cos(ang) * ln / 2, y - math.sin(ang) * ln / 2, ln, ln * 0.36, ang), fill=col)
+    hh = half - 4 * s
+    M = 44
+    for j in range(M):  # viền chấm hoa
+        th = j / M * 2 * math.pi
+        px, py = _sq_xy(np.array([th]))
+        r = (2.2 + 2.0 * b * inten) * s
+        X, Y = R + px[0] * hh, R + py[0] * hh
+        dl.ellipse([X - r, Y - r, X + r, Y + r], fill=(235, 215, 255, int((120 + 110 * b * inten) * eq_a)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (190, 140, 255), 1.6 + 1.4 * b * inten, 3)
+
+
+def _heart_poly(x, y, r, n=28):
+    pts = []
+    for j in range(n):
+        a = j / n * 2 * math.pi
+        hx = 16 * math.sin(a) ** 3
+        hy = -(13 * math.cos(a) - 5 * math.cos(2 * a) - 2 * math.cos(3 * a) - math.cos(4 * a))
+        pts.append((x + hx * r / 16, y + hy * r / 16))
+    return pts
+
+
+def hearts_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng trái tim: tim nhỏ hồng tím bật ra từ mép thẻ, nảy phồng theo phổ rồi bay lên và tan; kick làm cả loạt bật
+    ra và phồng to; quanh thẻ có hàng tim tí hon đập theo nhịp."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    if not hasattr(sc, "hrt"):
+        rng = np.random.default_rng(52)
+        n = 70
+        sc.hrt = {"th": rng.uniform(0, 2 * math.pi, n), "P": rng.uniform(1.4, 2.6, n), "ph": rng.uniform(0, 3, n),
+                  "sp": rng.uniform(100, 230, n), "sw": rng.uniform(0, 6.3, n), "sz": rng.uniform(0.7, 1.3, n),
+                  "c": rng.uniform(0, 1, n)}
+    g = sc.hrt
+    half = sc.cs * scale / 2 + 10 * s
+    R = int(half + 340 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    q = ((t + g["ph"]) % g["P"]) / g["P"]
+    ex, ey = _sq_xy(g["th"])
+    nrm = np.hypot(ex, ey)
+    pos = np.abs(((g["th"] / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    for i in range(len(q)):
+        qq = q[i]
+        sp = g["sp"][i] * (0.4 + 1.0 * v[i] + 0.6 * b * inten) * s
+        if lay == 0 and ex[i] > 0.5:
+            sp *= 0.35
+        dist = sp * (1 - (1 - qq) ** 2) * 1.2
+        x = R + ex[i] * half + ex[i] / nrm[i] * dist + 12 * s * math.sin(t * 2.2 + g["sw"][i])
+        y = R + ey[i] * half + ey[i] / nrm[i] * dist - qq * qq * 110 * s
+        a = int(240 * eq_a * min(1.0, qq * 7) * (1 - qq) ** 0.7 * (0.5 + 0.5 * min(1.0, v[i] * 1.5)))
+        if a < 8:
+            continue
+        r = (7 + 11 * v[i] + 6 * b * inten) * g["sz"][i] * s
+        c = g["c"][i]
+        dl.polygon(_heart_poly(x, y, r), fill=(255, int(130 + 60 * c), int(200 + 50 * c), a))
+    hh = half - 2 * s
+    M = 28
+    for j in range(M):
+        th = (j + 0.5) / M * 2 * math.pi
+        px, py = _sq_xy(np.array([th]))
+        vv = float(_eq_vals(bars, k, nb, np.array([abs(((th / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2]))[0])
+        r = (3.5 + 5 * vv + 3 * b * inten) * s
+        dl.polygon(_heart_poly(R + px[0] * hh, R + py[0] * hh, r), fill=(255, 190, 230, int(200 * eq_a)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 120, 200), 1.6 + 1.4 * b * inten, 3)
+
+
+def lilypad_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sóng lục bình: vòng hoa lục bình (lá xanh + bông tím) ôm quanh mép thẻ, mỗi bông phồng nở theo phổ ở chỗ nó,
+    bồng bềnh lên xuống như trôi trên nước; kick làm cả vòng bung ra và một vòng gợn nước tím lan từ mép thẻ."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    half = sc.cs * scale / 2 + 14 * s
+    R = int(half + 300 * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    kf = _kicks(sc)
+    for kk in kf[(kf <= k) & (kf > k - 1.4 * sc.fps)]:  # vòng gợn theo kick
+        p = (k - kk) / (1.4 * sc.fps)
+        st = 1.0
+        hh = half + (20 + 220 * p) * s
+        a = int(150 * (1 - p) ** 1.6 * st * eq_a)
+        if a > 6:
+            dl.rounded_rectangle([R - hh, R - hh, R + hh, R + hh], radius=int((20 + 60 * p) * s), outline=(200, 170, 255, a), width=max(1, int((3 - 2 * p) * s)))
+    N = 26
+    ths = (np.arange(N) + 0.5) / N * 2 * math.pi + t * 0.05
+    ex, ey = _sq_xy(ths)
+    nrm = np.hypot(ex, ey)
+    pos = np.abs(((ths / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.75 * _eq_vals(bars, k, nb, pos) + 0.25 * _eq_vals(bars, k, nb, pos, 1)
+    for i in range(N):
+        vv = float(v[i])
+        if lay == 0 and ex[i] > 0.5:
+            vv *= 0.55
+        off = (10 + 70 * vv + 26 * b * inten) * s
+        bob = 5 * s * math.sin(t * 1.6 + i * 1.3)
+        x = R + ex[i] * half + ex[i] / nrm[i] * off
+        y = R + ey[i] * half + ey[i] / nrm[i] * off + bob
+        a = int(235 * eq_a)
+        lr = (12 + 10 * vv) * s
+        dl.ellipse([x - lr * 1.5, y - lr * 0.55 + lr * 0.5, x + lr * 1.5, y + lr * 0.55 + lr * 0.5], fill=(60, 140, 110, int(a * 0.75)))
+        fr = (6 + 14 * vv + 5 * b * inten) * s
+        for p in range(6):
+            ang = p / 6 * 2 * math.pi + i
+            dl.polygon(_petal_poly(x, y, fr, fr * 0.42, ang), fill=(int(195 + 40 * vv), 160, 255, a))
+        cr = fr * 0.22
+        dl.ellipse([x - cr, y - cr, x + cr, y + cr], fill=(255, 225, 120, a))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (180, 140, 255), 1.5 + 1.5 * b * inten, 3)
+
+
+def bloom_card(sc, frame, card, cx, cy, r, t, out=False):
+    """Intro: thẻ nở ra như bông lục bình — mặt nạ hình hoa 6 cánh xoay nhẹ, nở từ tâm làm thẻ hiện dần, cánh hoa tím
+    hồng bung ra từ mép bông; thẻ hơi phóng về cỡ thật. Outro (out=True, r: 1 → 0): bông khép lại, cánh hoa rơi."""
+    q = r
+    if q <= 0.01:
+        return
+    s = sc.s
+    w, h = card.size
+    e = q * q * (3 - 2 * q)
+    Rmax = math.hypot(w, h) / 2 * 1.15 + 10 * s
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    ang = np.arctan2(yy - h / 2, xx - w / 2) + (1 - e) * 1.2
+    dd = np.hypot(xx - w / 2, yy - h / 2)
+    shape = 0.72 + 0.28 * np.abs(np.cos(ang * 3)) ** 0.6  # 6 cánh
+    shape = shape * (1 - e) + 1.0 * e
+    rad = Rmax * e * shape
+    m = np.clip((rad - dd) / (8 * s), 0, 1)
+    piece = card.copy()
+    al = np.asarray(piece.getchannel("A")).astype(np.float32) * m
+    piece.putalpha(Image.fromarray(al.astype(np.uint8), "L"))
+    sc_ = 1.08 - 0.08 * e
+    if abs(sc_ - 1) > 0.002:
+        piece = piece.resize((int(w * sc_), int(h * sc_)), Image.BILINEAR)
+    px, py = int(cx - piece.width / 2), int(cy - piece.height / 2)
+    frame.alpha_composite(piece, (px, py))
+    rim = np.exp(-((dd - rad) / (14 * s)) ** 2) * (1 - e) ** 0.5
+    ring = Image.new("RGBA", (w, h), (210, 170, 255, 0))
+    ring.putalpha(Image.fromarray((np.clip(rim, 0, 1) * 255).astype(np.uint8), "L"))
+    if abs(sc_ - 1) > 0.002:
+        ring = ring.resize(piece.size, Image.BILINEAR)
+    _tint_glow(frame, ring, px, py, (190, 140, 255), 2.0, 4)
+    if e < 0.995:
+        rng = np.random.default_rng(7)
+        lay_ = Image.new("RGBA", frame.size, (0, 0, 0, 0))
+        dl = ImageDraw.Draw(lay_)
+        for i in range(60):
+            a0 = rng.uniform(0, 2 * math.pi)
+            sp = rng.uniform(0.6, 1.4)
+            rr = (Rmax * 0.5 + rng.uniform(40, 260) * s) * min(1.0, e * 1.3) * sp
+            x = cx + math.cos(a0) * rr
+            y = cy + math.sin(a0) * rr + (e if not out else 1 - e) * 60 * s
+            ln = rng.uniform(12, 26) * s
+            aa = int(230 * (1 - e) ** 0.7 * min(1.0, e * 6))
+            if aa < 8:
+                continue
+            c = rng.uniform(0, 1)
+            angp = a0 + t * rng.uniform(-3, 3)
+            dl.polygon(_petal_poly(x, y, ln, ln * 0.36, angp), fill=(int(205 + 40 * c), int(160 + 40 * (1 - c)), 255, aa))
+        frame.alpha_composite(lay_)
+
+
+def cl_petalwind(sc, im, p, k):
+    """Chuyển cảnh gió hoa: một cơn gió cánh hoa tím hồng thổi chéo qua cả khung, khung mờ nhẹ và ửng tím ở đỉnh."""
+    if p < 0.02:
+        return im
+    W, H = sc.W, sc.H
+    s = sc.s
+    pos = 0.0
+    for s0 in sc.cl_sw:
+        if abs(k - s0) < int(0.4 * sc.fps):
+            pos = (k - s0) / (0.4 * sc.fps)
+            break
+    out = Image.blend(im, Image.new("RGB", (W, H), (60, 40, 110)), 0.25 * p)
+    if p > 0.3:
+        sm = out.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(2 * p))
+        out = Image.blend(out, sm.resize((W, H), Image.BILINEAR), 0.5 * p)
+    out = out.convert("RGBA")
+    lay_ = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    rng = np.random.default_rng(123)
+    fx = (pos + 1) / 2  # 0 → 1 qua chuyển cảnh
+    for i in range(170):
+        y0 = rng.uniform(-0.2, 1.2) * H
+        sp = rng.uniform(0.8, 1.4)
+        x = (rng.uniform(-0.6, 0.0) + fx * 1.8 * sp) * W
+        y = y0 + (x / W) * 0.35 * H
+        ln = rng.uniform(14, 34) * s
+        a = int(235 * p * rng.uniform(0.5, 1))
+        c = rng.uniform(0, 1)
+        angp = rng.uniform(0, 6.3) + fx * 8
+        dl.polygon(_petal_poly(x, y, ln, ln * 0.36, angp), fill=(int(205 + 40 * c), int(160 + 40 * (1 - c)), 255, a))
+    out.alpha_composite(lay_)
+    return out.convert("RGB")
+
+
+# ===== Bộ sóng nonstop (17 kiểu mới) =====
+def _ns_base(sc, k, bars, scale, extra=340):
+    s = sc.s
+    half = sc.cs * scale / 2 + 10 * s
+    R = int(half + extra * s)
+    lay_ = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    return s, k / sc.fps, len(bars[k]), float(sc.pulse_arr[k]), half, R, lay_, ImageDraw.Draw(lay_)
+
+
+def _ns_emit(sc, key, n, seed, P=(1.4, 2.6), sp=(120, 260)):
+    if not hasattr(sc, key):
+        rng = np.random.default_rng(seed)
+        setattr(sc, key, {"th": rng.uniform(0, 2 * math.pi, n), "P": rng.uniform(*P, n), "ph": rng.uniform(0, 3, n),
+                          "sp": rng.uniform(*sp, n), "r0": rng.uniform(0, 6.3, n), "sz": rng.uniform(0.7, 1.3, n),
+                          "c": rng.uniform(0, 1, n), "w": rng.uniform(-2.5, 2.5, n)})
+    return getattr(sc, key)
+
+
+def _ns_particles(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a, key, n, seed, draw, glow, rise=60, P=(1.4, 2.6), sp=(120, 260)):
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    g = _ns_emit(sc, key, n, seed, P, sp)
+    q = ((t + g["ph"]) % g["P"]) / g["P"]
+    ex, ey = _sq_xy(g["th"])
+    nrm = np.hypot(ex, ey)
+    pos = np.abs(((g["th"] / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.8 * _eq_vals(bars, k, nb, pos) + 0.2 * _eq_vals(bars, k, nb, pos, 1)
+    for i in range(n):
+        qq = q[i]
+        d = g["sp"][i] * (0.4 + 1.1 * v[i] + 0.6 * b * inten) * s * (1 - (1 - qq) ** 2) * 1.25
+        x = R + ex[i] * half + ex[i] / nrm[i] * d
+        y = R + ey[i] * half + ey[i] / nrm[i] * d - qq * qq * rise * s
+        a = int(240 * eq_a * min(1.0, qq * 7) * (1 - qq) ** 0.8 * (0.45 + 0.55 * min(1.0, v[i] * 1.5)))
+        if a >= 8:
+            draw(dl, x, y, a, float(v[i]), g, i, t, s, b * inten, qq)
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), glow, 1.6 + 1.4 * b * inten, 3)
+
+
+def _star_poly(x, y, r, n=5, inner=0.45, rot=0.0):
+    return [(x + math.cos(rot + j * math.pi / n) * (r if j % 2 == 0 else r * inner),
+             y + math.sin(rot + j * math.pi / n) * (r if j % 2 == 0 else r * inner)) for j in range(2 * n)]
+
+
+def radial_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Vòng phổ tròn: 120 thanh bo tròn toả từ một vòng tròn sau thẻ, màu chuyển cầu vồng chậm quanh vòng."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    N = 120
+    th = np.arange(N) / N * 2 * math.pi - math.pi / 2
+    pos = np.abs((np.arange(N) / N) - 0.5) * 2
+    v = 0.75 * _eq_vals(bars, k, nb, pos) + 0.25 * _eq_vals(bars, k, nb, pos, 1)
+    r0 = half * 1.42 + 6 * s * b * inten
+    for i in range(N):
+        L = (6 + 150 * v[i] ** 1.2 + 20 * b * inten) * s
+        c, si = math.cos(th[i]), math.sin(th[i])
+        hue = (i / N + t * 0.05) % 1.0
+        col = tuple(int(150 + 105 * (0.5 + 0.5 * math.cos(2 * math.pi * (hue + o)))) for o in (0, 0.33, 0.66))
+        dl.line([(R + c * r0, R + si * r0), (R + c * (r0 + L), R + si * (r0 + L))], fill=col + (int(235 * eq_a),), width=max(2, int(5 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (200, 220, 255), 1.6 + 1.2 * b * inten, 3)
+
+
+def floorbars_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Thanh sàn phản chiếu: hàng thanh dày đứng dưới đáy thẻ (trầm ở giữa), có bóng phản chiếu mờ phía dưới."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    N = 40
+    xs = np.linspace(-1.55, 1.55, N)
+    pos = np.abs(xs) / 1.55
+    v = 0.75 * _eq_vals(bars, k, nb, pos) + 0.25 * _eq_vals(bars, k, nb, pos, 1)
+    y0 = R + half + 30 * s
+    bw = 2 * 1.55 * half / N * 0.62
+    for i in range(N):
+        x = R + xs[i] * half
+        L = (8 + 230 * v[i] ** 1.15 + 25 * b * inten) * s
+        dl.rounded_rectangle([x - bw / 2, y0 - L, x + bw / 2, y0], radius=int(bw / 2), fill=(255, 200, 120, int(235 * eq_a)))
+        dl.rounded_rectangle([x - bw / 2, y0 + 6 * s, x + bw / 2, y0 + 6 * s + L * 0.45], radius=int(bw / 2), fill=(255, 200, 120, int(70 * eq_a)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 160, 80), 1.8 + 1.2 * b * inten, 3)
+
+
+def dotcols_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Cột chấm tròn hai bên thẻ: mỗi cột là chồng chấm tròn sáng lên theo phổ, chấm trên cùng rơi chậm (giữ đỉnh)."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    M = 9
+    if not hasattr(sc, "dcpk"):
+        sc.dcpk = np.zeros(2 * M)
+    pos = np.r_[np.linspace(0, 1, M), np.linspace(0, 1, M)]
+    v = _eq_vals(bars, k, nb, pos)
+    sc.dcpk = np.maximum(sc.dcpk - 0.02, v)
+    step = 22 * s
+    for j in range(2 * M):
+        side = -1 if j < M else 1
+        col_i = j % M
+        x = R + side * (half + 40 * s + col_i * step)
+        nd = int(2 + v[j] * 16 + 2 * b * inten)
+        for d in range(nd):
+            y = R + half - d * step
+            fr = d / 18
+            col = (int(80 + 175 * fr), int(255 - 120 * fr), 220, int(230 * eq_a))
+            dl.ellipse([x - 7 * s, y - 7 * s, x + 7 * s, y + 7 * s], fill=col)
+        yp = R + half - int(2 + sc.dcpk[j] * 16) * step
+        dl.ellipse([x - 7 * s, yp - 7 * s, x + 7 * s, yp + 7 * s], outline=(255, 255, 255, int(220 * eq_a)), width=max(1, int(2 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (120, 255, 220), 1.6 + 1.2 * b * inten, 3)
+
+
+def wavelines_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Dải sóng ngang: 5 đường sóng mảnh chạy ngang khung sau thẻ, biên độ theo phổ, lệch pha tạo dải lụa sóng."""
+    s = sc.s
+    t = k / sc.fps
+    nb = len(bars[k])
+    b = float(sc.pulse_arr[k])
+    lay_ = Image.new("RGBA", (sc.W, sc.H), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    xs = np.linspace(0, sc.W, 160)
+    pos = np.abs(xs / sc.W - 0.5) * 2
+    v = 0.7 * _eq_vals(bars, k, nb, 1 - pos) + 0.3 * _eq_vals(bars, k, nb, 1 - pos, 2)
+    for j in range(5):
+        amp = (40 + 220 * v) * s * (1 - 0.15 * j) * (0.6 + 0.4 * inten) + 20 * b * inten * s
+        ys = cy + np.sin(xs / sc.W * (6 + j) * math.pi + t * (1.4 + 0.3 * j) + j) * amp
+        col = (int(120 + 30 * j), int(180 - 10 * j), 255, int((200 - 30 * j) * eq_a))
+        dl.line(list(zip(xs, ys)), fill=col, width=max(1, int((3 - 0.4 * j) * s)))
+    _tint_glow(frame, lay_, 0, 0, (130, 170, 255), 1.6 + 1.2 * b * inten, 3)
+
+
+def stars5_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sao năm cánh: sao vàng trắng bắn ra từ mép thẻ, xoay và nhỏ dần."""
+    def draw(dl, x, y, a, v, g, i, t, s, bb, qq):
+        r = (8 + 12 * v + 5 * bb) * g["sz"][i] * s * (1 - 0.5 * qq)
+        dl.polygon(_star_poly(x, y, r, 5, 0.45, g["r0"][i] + t * g["w"][i]), fill=(255, int(220 + 30 * g["c"][i]), 150, a))
+    _ns_particles(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a, "ns_st5", 80, 61, draw, (255, 210, 110))
+
+
+def _butterfly(dl, x, y, r, ang, flap, col):
+    ca, sa = math.cos(ang), math.sin(ang)
+    for side in (-1, 1):
+        for (lx, ly, rr) in ((0.55, -0.35, 0.62), (0.45, 0.42, 0.42)):
+            px, py = side * lx * r * flap, ly * r
+            X, Y = x + px * ca - py * sa, y + px * sa + py * ca
+            dl.ellipse([X - rr * r * flap, Y - rr * r, X + rr * r * flap, Y + rr * r], fill=col)
+    dl.line([(x - 0.5 * r * sa, y + 0.5 * r * ca), (x + 0.5 * r * sa, y - 0.5 * r * ca)], fill=(40, 30, 50, col[3]), width=max(1, int(r * 0.15)))
+
+
+def butterflies_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Bướm: bướm xanh tím bay ra từ mép thẻ, vỗ cánh theo nhịp, lượn lên."""
+    def draw(dl, x, y, a, v, g, i, t, s, bb, qq):
+        r = (11 + 12 * v + 4 * bb) * g["sz"][i] * s
+        flap = 0.35 + 0.65 * abs(math.sin(t * 9 + g["r0"][i]))
+        c = g["c"][i]
+        _butterfly(dl, x, y, r, 0.4 * math.sin(t + i), flap, (int(110 + 120 * c), int(150 + 60 * (1 - c)), 255, a))
+    _ns_particles(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a, "ns_bf", 46, 62, draw, (150, 170, 255), rise=120, P=(2.4, 3.6))
+
+
+def lightning_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Tia sét: 10 nhánh sét gấp khúc phóng ra từ cạnh thẻ, dài theo phổ, đổi hình mỗi 2 khung; kick loé trắng."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    rng = np.random.default_rng(k // 2)
+    N = 10
+    for i in range(N):
+        th = (i + 0.5) / N * 2 * math.pi + 0.3
+        ex, ey = _sq_xy(np.array([th]))
+        pos = abs(((th / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+        v = float(_eq_vals(bars, k, nb, np.array([pos]))[0])
+        L = (30 + 260 * v ** 1.2 + 60 * b * inten) * s
+        x, y = R + ex[0] * half, R + ey[0] * half
+        dx, dy = math.cos(th), math.sin(th)
+        pts = [(x, y)]
+        segs = 7
+        for j in range(1, segs + 1):
+            d = L * j / segs
+            off = rng.normal(0, 14 * s)
+            pts.append((x + dx * d - dy * off, y + dy * d + dx * off))
+        a = int(240 * eq_a * (0.4 + 0.6 * min(1, v * 1.4)))
+        dl.line(pts, fill=(200, 220, 255, a), width=max(1, int(3 * s)))
+        dl.line(pts, fill=(255, 255, 255, a), width=max(1, int(1.2 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (120, 150, 255), 2.2 + 2.0 * b * inten, 4)
+
+
+def hexpulse_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Lục giác nhịp: 4 viền lục giác lồng nhau xoay ngược chiều quanh thẻ, giãn theo dải tần riêng; kick bật ra."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    for j in range(4):
+        v = float(_eq_vals(bars, k, nb, np.array([j / 3.0]))[0])
+        r = half * 1.45 + (20 + 70 * j) * s + 60 * v * s + 18 * b * inten * s
+        rot = t * (0.3 if j % 2 == 0 else -0.25) + j * 0.3
+        pts = [(R + math.cos(rot + q * math.pi / 3) * r, R + math.sin(rot + q * math.pi / 3) * r) for q in range(6)]
+        col = (int(120 + 40 * j), 255 - 30 * j, int(200 + 15 * j), int((230 - 40 * j) * eq_a))
+        dl.line(pts + [pts[0]], fill=col, width=max(1, int((4 - 0.7 * j) * s + 3 * v * s)), joint="curve")
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (110, 255, 210), 1.8 + 1.4 * b * inten, 3)
+
+
+def shards_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Mảnh tam giác: mảnh kính tam giác cyan hồng văng ra từ mép thẻ, xoay lấp lánh."""
+    def draw(dl, x, y, a, v, g, i, t, s, bb, qq):
+        r = (9 + 13 * v + 4 * bb) * g["sz"][i] * s
+        rot = g["r0"][i] + t * g["w"][i] * 1.5
+        pts = [(x + math.cos(rot + j * 2.1) * r, y + math.sin(rot + j * 2.1) * r) for j in range(3)]
+        c = g["c"][i]
+        dl.polygon(pts, fill=(int(120 + 135 * c), int(230 - 100 * c), 255, a))
+    _ns_particles(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a, "ns_sh", 90, 63, draw, (180, 150, 255), rise=20)
+
+
+def leaves_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Lá bay: lá xanh non bay ra từ mép thẻ, lật xoay như gió thổi."""
+    def draw(dl, x, y, a, v, g, i, t, s, bb, qq):
+        ln = (18 + 16 * v + 5 * bb) * g["sz"][i] * s
+        ang = g["r0"][i] + t * g["w"][i]
+        c = g["c"][i]
+        dl.polygon(_petal_poly(x, y, ln, ln * 0.33 * abs(math.cos(t * 3 + g["r0"][i])) + ln * 0.08, ang),
+                   fill=(int(90 + 80 * c), int(200 + 40 * c), int(90 + 40 * c), a))
+    _ns_particles(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a, "ns_lf", 90, 64, draw, (140, 255, 140), rise=-40, P=(1.8, 3.0))
+
+
+def orbits_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Quỹ đạo: 3 vòng elip nghiêng quanh thẻ, trên mỗi vòng có quả cầu sáng chạy kèm đuôi, cỡ theo phổ."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    for j in range(3):
+        v = float(_eq_vals(bars, k, nb, np.array([j / 2.0]))[0])
+        ax, ay = half * (1.55 + 0.18 * j) + 30 * v * s, half * (0.55 + 0.12 * j)
+        tilt = (-0.5 + 0.5 * j)
+        ct, st_ = math.cos(tilt), math.sin(tilt)
+        def P(u):
+            px, py = ax * math.cos(u), ay * math.sin(u)
+            return R + px * ct - py * st_, R + px * st_ + py * ct
+        pts = [P(u) for u in np.linspace(0, 2 * math.pi, 90)]
+        dl.line(pts, fill=(255, 255, 255, int(60 * eq_a)), width=max(1, int(1.5 * s)))
+        for q in range(2):
+            u0 = t * (1.2 - 0.25 * j) + q * math.pi + j
+            for tail in range(14):
+                x, y = P(u0 - tail * 0.05)
+                r = (6 + 16 * v + 5 * b * inten) * s * (1 - tail / 15)
+                col = ((255, 140, 200), (140, 200, 255), (255, 220, 120))[j]
+                dl.ellipse([x - r, y - r, x + r, y + r], fill=col + (int(230 * eq_a * (1 - tail / 15)),))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (220, 180, 255), 1.8 + 1.4 * b * inten, 3)
+
+
+def eqrings_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Vòng tròn đồng tâm: 6 vòng tròn mảnh sau thẻ, mỗi vòng phình theo một dải tần, đứt nét xoay."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    for j in range(6):
+        v = float(_eq_vals(bars, k, nb, np.array([j / 5.0]))[0])
+        r = half * 1.4 + (18 + 34 * j) * s + 50 * v * s + 10 * b * inten * s
+        rot = t * (0.4 - 0.13 * j) * 60
+        n_d = 24 + 6 * j
+        col = (255, int(120 + 20 * j), int(90 + 25 * j), int((235 - 25 * j) * eq_a))
+        for q in range(n_d):
+            a0 = rot + q * 360 / n_d
+            dl.arc([R - r, R - r, R + r, R + r], a0, a0 + 360 / n_d * (0.35 + 0.5 * v), fill=col, width=max(1, int((3 + 3 * v) * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 150, 100), 1.8 + 1.2 * b * inten, 3)
+
+
+def comets_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Sao chổi: vệt sao chổi dài bay vòng cung từ mép thẻ ra ngoài, đầu sáng trắng đuôi xanh."""
+    def draw(dl, x, y, a, v, g, i, t, s, bb, qq):
+        ang = g["th"][i] + 0.9
+        L = (40 + 60 * v) * s
+        dl.line([(x, y), (x - math.cos(ang) * L, y - math.sin(ang) * L)], fill=(140, 220, 255, int(a * 0.6)), width=max(1, int((2 + 3 * v) * s)))
+        r = (3 + 4 * v + 2 * bb) * s
+        dl.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, a))
+    _ns_particles(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a, "ns_cm", 60, 65, draw, (120, 200, 255), rise=0, sp=(180, 320))
+
+
+def confetti_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Pháo giấy: mảnh giấy chữ nhật nhiều màu bắn ra từ mép thẻ, lật và rơi xuống."""
+    pal = ((255, 90, 120), (255, 210, 80), (90, 210, 255), (140, 255, 140), (210, 140, 255))
+    def draw(dl, x, y, a, v, g, i, t, s, bb, qq):
+        w_, h_ = (8 + 6 * v) * s, (4 + 3 * v) * s * abs(math.cos(t * 6 + g["r0"][i]))
+        ang = g["r0"][i] + t * g["w"][i] * 2
+        ca, sa = math.cos(ang), math.sin(ang)
+        pts = [(x + px * ca - py * sa, y + px * sa + py * ca) for px, py in ((-w_, -h_), (w_, -h_), (w_, h_), (-w_, h_))]
+        dl.polygon(pts, fill=pal[i % 5] + (a,))
+    _ns_particles(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a, "ns_cf", 110, 66, draw, (255, 255, 255), rise=-90)
+
+
+def rainbowbars_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Thanh cầu vồng 4 cạnh: thanh mảnh chạy dọc 4 cạnh thẻ hướng ra ngoài, màu cầu vồng trôi quanh thẻ."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    N = 96
+    ths = (np.arange(N) + 0.5) / N * 2 * math.pi
+    ex, ey = _sq_xy(ths)
+    nrm = np.hypot(ex, ey)
+    pos = np.abs(((ths / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.75 * _eq_vals(bars, k, nb, pos) + 0.25 * _eq_vals(bars, k, nb, pos, 1)
+    for i in range(N):
+        x0, y0 = R + ex[i] * (half + 8 * s), R + ey[i] * (half + 8 * s)
+        L = (5 + 120 * v[i] ** 1.2 + 15 * b * inten) * s
+        hue = (i / N - t * 0.08) % 1.0
+        col = tuple(int(140 + 115 * (0.5 + 0.5 * math.cos(2 * math.pi * (hue + o)))) for o in (0, 0.33, 0.66))
+        dl.line([(x0, y0), (x0 + ex[i] / nrm[i] * L, y0 + ey[i] / nrm[i] * L)], fill=col + (int(235 * eq_a),), width=max(2, int(4 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 255, 255), 1.3 + 1.2 * b * inten, 3)
+
+
+def plexus_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Mạng nút: 60 điểm sáng trôi quanh thẻ nối với nhau bằng đường mảnh khi đủ gần; nhạc mạnh điểm đẩy ra xa."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    if not hasattr(sc, "_nsplx"):
+        rng = np.random.default_rng(67)
+        sc._nsplx = (rng.uniform(0, 2 * math.pi, 60), rng.uniform(1.15, 1.9, 60), rng.uniform(-0.25, 0.25, 60), rng.uniform(0, 6.3, 60))
+    th0, rr, w, ph = sc._nsplx
+    pos = np.abs(((th0 / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = _eq_vals(bars, k, nb, pos)
+    th = th0 + t * w
+    ex, ey = _sq_xy(th)
+    rad = half * (rr + 0.25 * v + 0.08 * b * inten) + 10 * s * np.sin(t + ph)
+    X, Y = R + ex * rad, R + ey * rad
+    for i in range(60):
+        for j in range(i + 1, 60):
+            d = math.hypot(X[i] - X[j], Y[i] - Y[j])
+            if d < 150 * s:
+                dl.line([(X[i], Y[i]), (X[j], Y[j])], fill=(160, 220, 255, int(160 * eq_a * (1 - d / (150 * s)))), width=max(1, int(1.2 * s)))
+    for i in range(60):
+        r = (2.5 + 5 * v[i]) * s
+        dl.ellipse([X[i] - r, Y[i] - r, X[i] + r, Y[i] + r], fill=(230, 245, 255, int(240 * eq_a)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (120, 190, 255), 1.6 + 1.2 * b * inten, 3)
+
+
+def dotgrid_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Lưới chấm: lưới chấm tròn phủ quanh thẻ, chấm phồng và sáng theo phổ ở khoảng cách tới thẻ, gợn lan theo kick."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale, extra=380)
+    step = 34 * s
+    n = int(R * 2 / step)
+    kf = _kicks(sc)
+    last = kf[kf <= k]
+    age = (k - last[-1]) / sc.fps if len(last) else 9
+    for gx in range(n + 1):
+        for gy in range(n + 1):
+            x, y = gx * step + (2 * R - n * step) / 2, gy * step + (2 * R - n * step) / 2
+            dx, dy = abs(x - R), abs(y - R)
+            if dx < half + 12 * s and dy < half + 12 * s:
+                continue
+            d = max(dx, dy) - half
+            pos = min(1.0, d / (360 * s))
+            v = float(_eq_vals(bars, k, nb, np.array([pos]))[0])
+            wave = math.exp(-((d - age * 500 * s) / (40 * s)) ** 2) if age < 1.2 else 0
+            r = (1.5 + 6 * v * (1 - pos) + 5 * wave) * s
+            a = int(220 * eq_a * (1 - pos) ** 0.8)
+            if a > 8:
+                dl.ellipse([x - r, y - r, x + r, y + r], fill=(255, 170, 230, a))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 130, 210), 1.6 + 1.2 * b * inten, 3)
+
+
+NS_EQ = {"radial": radial_eq, "floorbars": floorbars_eq, "dotcols": dotcols_eq, "wavelines": wavelines_eq,
+         "stars5": stars5_eq, "butterflies": butterflies_eq, "lightning": lightning_eq, "hexpulse": hexpulse_eq,
+         "shards": shards_eq, "leaves": leaves_eq, "orbits": orbits_eq, "eqrings": eqrings_eq, "comets": comets_eq,
+         "confetti": confetti_eq, "rainbowbars": rainbowbars_eq, "plexus": plexus_eq, "dotgrid": dotgrid_eq}
+
+
+# ===== Bộ sóng nonstop đợt 2 (10 kiểu mới) =====
+def _hsv(h, s_=0.6, v_=1.0):
+    import colorsys
+    r, g, b = colorsys.hsv_to_rgb(h % 1.0, s_, v_)
+    return (int(r * 255), int(g * 255), int(b * 255))
+
+
+def spiral_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Xoắn ốc chấm: 4 nhánh xoắn chấm sáng quay quanh thẻ, chấm phồng theo phổ."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    M = 26
+    for arm in range(4):
+        for j in range(M):
+            f = j / (M - 1)
+            pos = f
+            v = float(0.75 * _eq_vals(bars, k, nb, np.array([pos]))[0] + 0.25 * _eq_vals(bars, k, nb, np.array([pos]), 1)[0])
+            ang = arm * math.pi / 2 + f * 2.6 + t * 0.6
+            r = half * 1.3 + f * 300 * s + 20 * s * b * inten
+            x, y = R + math.cos(ang) * r, R + math.sin(ang) * r
+            rr = (3 + 11 * v + 3 * b * inten) * s * (1.1 - 0.5 * f)
+            col = _hsv(0.55 + 0.25 * f + 0.05 * arm)
+            dl.ellipse([x - rr, y - rr, x + rr, y + rr], fill=col + (int(230 * eq_a * (1 - 0.5 * f)),))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (180, 210, 255), 1.6 + 1.3 * b * inten, 3)
+
+
+def lasers_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Tia laser: 8 chùm tia mảnh bắn ra từ 4 góc thẻ, quét qua lại, dài và sáng theo phổ."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale, extra=520)
+    cols = [(255, 60, 160), (60, 220, 255), (160, 90, 255), (60, 255, 170)]
+    for c_ in range(4):
+        sx, sy = (-1 if c_ in (0, 3) else 1), (-1 if c_ < 2 else 1)
+        x0, y0 = R + sx * half, R + sy * half
+        base = math.atan2(sy, sx)
+        for j in range(5):
+            pos = (j / 4)
+            v = float(_eq_vals(bars, k, nb, np.array([pos]))[0])
+            ang = base + (j - 2) * 0.22 + 0.35 * math.sin(t * 0.9 + c_ * 1.3 + j)
+            L = (120 + 420 * v + 80 * b * inten) * s
+            dl.line([(x0, y0), (x0 + math.cos(ang) * L, y0 + math.sin(ang) * L)], fill=cols[(c_ + j) % 4] + (int(220 * eq_a * (0.4 + 0.6 * v)),), width=max(2, int(3 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (220, 140, 255), 2.0 + 1.4 * b * inten, 4)
+
+
+def pixels_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Pixel 8-bit: cột ô vuông xếp chồng quanh 4 cạnh thẻ, ô sáng lên theo phổ như màn hình game cũ."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    N = 14
+    cell = 2 * half / N
+    pal = [(255, 90, 120), (255, 200, 80), (120, 230, 120), (90, 180, 255)]
+    for side in range(4):
+        for i in range(N):
+            pos = abs(i / (N - 1) - 0.5) * 2
+            v = float(0.8 * _eq_vals(bars, k, nb, np.array([pos]))[0] + 0.2 * _eq_vals(bars, k, nb, np.array([pos]), 1)[0])
+            n_on = int(1 + 7 * v + 2 * b * inten)
+            for q in range(n_on):
+                off = half + 12 * s + q * cell * 0.9
+                u = -half + (i + 0.5) * cell
+                if side == 0: x, y = R + u, R - off
+                elif side == 1: x, y = R + off, R + u
+                elif side == 2: x, y = R - u, R + off
+                else: x, y = R - off, R - u
+                hw = cell * 0.36
+                dl.rectangle([x - hw, y - hw, x + hw, y + hw], fill=pal[min(3, q // 2)] + (int(235 * eq_a * (1 - q / 12)),))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 220, 150), 1.4 + 1.2 * b * inten, 2)
+
+
+def fireworks_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Pháo hoa: mỗi kick bắn một chùm pháo hoa nổ tung ở quanh thẻ, tàn rơi và tắt dần; vành chấm nhỏ ôm thẻ."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale, extra=420)
+    kf = _kicks(sc)
+    rec = kf[(kf <= k) & (kf > k - int(1.6 * sc.fps))]
+    for kk in rec:
+        rng = np.random.default_rng(int(kk) * 7 + 3)
+        ang = rng.uniform(0, 2 * math.pi)
+        ex, ey = _sq_xy(np.array([ang]))
+        dist = half + rng.uniform(140, 300) * s
+        nrm = math.hypot(ex[0], ey[0])
+        bx, by = R + ex[0] / nrm * dist, R + ey[0] / nrm * dist
+        age = (k - kk) / sc.fps / 1.6
+        col = _hsv(rng.uniform(0, 1), 0.55)
+        n = 26
+        for j in range(n):
+            a2 = j / n * 2 * math.pi + rng.uniform(-0.1, 0.1)
+            d = (1 - (1 - age) ** 2.2) * rng.uniform(90, 150) * s
+            x, y = bx + math.cos(a2) * d, by + math.sin(a2) * d + age * age * 60 * s
+            rr = 3.2 * s * (1 - age * 0.6)
+            dl.ellipse([x - rr, y - rr, x + rr, y + rr], fill=col + (int(255 * eq_a * (1 - age) ** 1.2),))
+    N = 64
+    th = np.arange(N) / N * 2 * math.pi
+    ex, ey = _sq_xy(th)
+    pos = np.abs((np.arange(N) / N + 0.25) % 1.0 - 0.5) * 2
+    v = _eq_vals(bars, k, nb, pos)
+    for i in range(N):
+        nr = math.hypot(ex[i], ey[i])
+        d = (14 + 26 * v[i]) * s
+        x, y = R + ex[i] * half + ex[i] / nr * d, R + ey[i] * half + ey[i] / nr * d
+        rr = (2 + 3 * v[i]) * s
+        dl.ellipse([x - rr, y - rr, x + rr, y + rr], fill=(255, 235, 200, int(200 * eq_a)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 210, 160), 1.8 + 1.4 * b * inten, 3)
+
+
+def neonrain_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Mưa neon: vệt sáng dọc rơi xuống hai bên thẻ, vệt dài và nhanh hơn khi nhạc mạnh."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale, extra=460)
+    if not hasattr(sc, "_nsrain"):
+        rng = np.random.default_rng(91)
+        sc._nsrain = (rng.uniform(-1, 1, 70), rng.uniform(0, 1, 70), rng.uniform(0.7, 1.4, 70), rng.uniform(0, 1, 70))
+    xs, ph, spd, hue = sc._nsrain
+    H2 = 2 * R
+    for i in range(70):
+        side = 1 if xs[i] >= 0 else -1
+        x = R + side * (half + 30 * s + abs(xs[i]) * 380 * s)
+        pos = abs(xs[i])
+        v = float(_eq_vals(bars, k, nb, np.array([pos]))[0])
+        y = ((ph[i] + t * 0.45 * spd[i]) % 1.0) * H2
+        L = (40 + 160 * v + 40 * b * inten) * s
+        col = _hsv(0.5 + 0.35 * hue[i], 0.55)
+        dl.line([(x, y - L), (x, y)], fill=col + (int(230 * eq_a * (0.35 + 0.65 * v)),), width=max(2, int(3 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (160, 200, 255), 1.7 + 1.3 * b * inten, 3)
+
+
+def helix_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Chuỗi xoắn kép: hai sợi chấm xoắn như ADN chạy dọc hai bên thẻ, nối nhau bằng vạch sáng theo phổ."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    M = 22
+    for side in (-1, 1):
+        xc = R + side * (half + 120 * s)
+        for j in range(M):
+            f = j / (M - 1)
+            y = R - half * 1.25 + f * half * 2.5
+            pos = abs(f - 0.5) * 2
+            v = float(0.75 * _eq_vals(bars, k, nb, np.array([pos]))[0] + 0.25 * _eq_vals(bars, k, nb, np.array([pos]), 1)[0])
+            amp = (40 + 70 * v + 15 * b * inten) * s
+            ph = f * 2 * math.pi * 1.6 + t * 1.8 * side
+            x1, x2 = xc + math.sin(ph) * amp, xc - math.sin(ph) * amp
+            dl.line([(x1, y), (x2, y)], fill=(170, 240, 255, int(110 * eq_a * (0.4 + v))), width=max(1, int(2 * s)))
+            for xx, cc in ((x1, (120, 230, 255)), (x2, (255, 140, 220))):
+                rr = (3.5 + 5 * v) * s
+                dl.ellipse([xx - rr, y - rr, xx + rr, y + rr], fill=cc + (int(235 * eq_a),))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (180, 200, 255), 1.6 + 1.3 * b * inten, 3)
+
+
+def glyphs_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Hình học bay: vòng tròn, dấu cộng, tam giác viền trôi ra từ mép thẻ, xoay nhẹ, to lên theo nhạc."""
+    def draw(dl, x, y, a, v, g, i, t, s, bb, qq):
+        sz = (10 + 16 * v + 6 * bb) * s * g["sz"][i]
+        kind = i % 3
+        col = _hsv(0.45 + 0.4 * g["c"][i], 0.45) + (a,)
+        w = max(2, int(3 * s))
+        rot = g["r0"][i] + t * g["w"][i]
+        if kind == 0:
+            dl.ellipse([x - sz, y - sz, x + sz, y + sz], outline=col, width=w)
+        elif kind == 1:
+            c, si = math.cos(rot) * sz, math.sin(rot) * sz
+            dl.line([(x - c, y - si), (x + c, y + si)], fill=col, width=w)
+            dl.line([(x + si, y - c), (x - si, y + c)], fill=col, width=w)
+        else:
+            pts = [(x + math.cos(rot + j * 2.094) * sz, y + math.sin(rot + j * 2.094) * sz) for j in range(3)]
+            dl.polygon(pts, outline=col)
+            dl.line(pts + [pts[0]], fill=col, width=w)
+    _ns_particles(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a, "_nsglyph", 46, 33, draw, (200, 230, 255), rise=30)
+
+
+def squares_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Khung vuông lồng nhau: 6 khung viền xoay ngược chiều nhau quanh thẻ, giãn ra theo dải tần và kick."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    for j in range(6):
+        pos = j / 5
+        v = float(0.75 * _eq_vals(bars, k, nb, np.array([pos]))[0] + 0.25 * _eq_vals(bars, k, nb, np.array([pos]), 1)[0])
+        r = half * (1.18 + 0.16 * j) + (30 * v + 14 * b * inten) * s
+        rot = t * (0.25 + 0.08 * j) * (1 if j % 2 else -1) + j * 0.3
+        pts = [(R + math.cos(rot + q * math.pi / 2 + math.pi / 4) * r * 1.414, R + math.sin(rot + q * math.pi / 2 + math.pi / 4) * r * 1.414) for q in range(4)]
+        col = _hsv(0.08 + 0.1 * j, 0.55)
+        dl.line(pts + [pts[0]], fill=col + (int(230 * eq_a * (0.35 + 0.65 * v) * (1 - 0.1 * j)),), width=max(2, int((2 + 3 * v) * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 200, 150), 1.6 + 1.3 * b * inten, 3)
+
+
+def mandala_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Hoa văn mandala: 3 vòng cánh hình giọt quay chậm quanh thẻ, cánh dài ra theo phổ."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    for ring, (N, col, sp) in enumerate(((24, (255, 210, 120), 0.12), (36, (255, 150, 200), -0.08), (48, (170, 200, 255), 0.05))):
+        for i in range(N):
+            pos = abs(i / N - 0.5) * 2
+            v = float(_eq_vals(bars, k, nb, np.array([pos]))[0])
+            ang = i / N * 2 * math.pi + t * sp
+            r0 = half * (1.3 + 0.12 * ring)
+            L = (18 + 60 * v + 15 * b * inten) * s * (1 + 0.3 * ring)
+            wd = (6 + 4 * v) * s
+            c, si = math.cos(ang), math.sin(ang)
+            px, py = -si, c
+            pts = [(R + c * r0, R + si * r0), (R + c * (r0 + L * 0.5) + px * wd, R + si * (r0 + L * 0.5) + py * wd),
+                   (R + c * (r0 + L), R + si * (r0 + L)), (R + c * (r0 + L * 0.5) - px * wd, R + si * (r0 + L * 0.5) - py * wd)]
+            dl.polygon(pts, fill=col + (int(190 * eq_a * (0.4 + 0.6 * v)),))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 210, 180), 1.5 + 1.2 * b * inten, 3)
+
+
+def scope_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Vòng dao động ký: đường sóng liền mạch chạy vòng quanh thẻ như màn hình máy đo, 3 lớp màu lệch nhau."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    N = 220
+    th = np.arange(N + 1) / N * 2 * math.pi
+    pos = np.abs((np.arange(N + 1) / N + 0.25) % 1.0 - 0.5) * 2
+    for layer, (col, lag, ph) in enumerate((((80, 255, 200), 0, 0.0), ((80, 160, 255), 2, 1.3), ((255, 90, 200), 4, 2.6))):
+        v = _eq_vals(bars, k, nb, pos, lag)
+        wob = np.sin(th * 18 + t * 6 + ph) * (0.4 + v)
+        ex, ey = _sq_xy(th)
+        nr = np.hypot(ex, ey)
+        d = (34 + 60 * v * wob + 10 * b * inten) * s + half * 0.12
+        pts = [(R + ex[i] * half + ex[i] / nr[i] * d[i], R + ey[i] * half + ey[i] / nr[i] * d[i]) for i in range(N + 1)]
+        dl.line(pts, fill=col + (int(220 * eq_a * (1 - 0.2 * layer)),), width=max(2, int(3 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (140, 230, 255), 1.8 + 1.3 * b * inten, 3)
+
+
+NS_EQ2 = {"spiral": spiral_eq, "lasers": lasers_eq, "pixels": pixels_eq, "fireworks": fireworks_eq, "neonrain": neonrain_eq,
+          "helix": helix_eq, "glyphs": glyphs_eq, "squares": squares_eq, "mandala": mandala_eq, "scope": scope_eq}
+
+
+NS_EQ.update(NS_EQ2)
+
+
+# ===== Bộ sóng nonstop đợt 3 (6 kiểu mới) =====
+def cubes3d_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Khối lập phương khung dây: 10 khối viền sáng bay quanh thẻ, tự xoay 3D, to lên theo phổ."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    V = [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]
+    E = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]
+    N = 10
+    for j in range(N):
+        pos = abs(j / (N - 1) - 0.5) * 2
+        v = float(0.75 * _eq_vals(bars, k, nb, np.array([pos]))[0] + 0.25 * _eq_vals(bars, k, nb, np.array([pos]), 1)[0])
+        ang = j / N * 2 * math.pi + t * 0.15
+        ex, ey = _sq_xy(np.array([ang]))
+        nr = math.hypot(ex[0], ey[0])
+        d = (110 + 40 * math.sin(t * 0.7 + j)) * s
+        ox, oy = R + ex[0] * half + ex[0] / nr * d, R + ey[0] * half + ey[0] / nr * d
+        sz = (18 + 26 * v + 8 * b * inten) * s
+        a1, a2 = t * (0.6 + 0.1 * j), t * (0.4 + 0.07 * j) + j
+        P = []
+        for (x, y, z) in V:
+            y, z = y * math.cos(a1) - z * math.sin(a1), y * math.sin(a1) + z * math.cos(a1)
+            x, z = x * math.cos(a2) + z * math.sin(a2), -x * math.sin(a2) + z * math.cos(a2)
+            P.append((ox + x * sz, oy + y * sz))
+        col = _hsv(0.55 + 0.07 * j, 0.85, 0.75)
+        for e0, e1 in E:
+            dl.line([P[e0], P[e1]], fill=col + (int(230 * eq_a * (0.45 + 0.55 * v)),), width=max(2, int(2.5 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (170, 230, 255), 1.7 + 1.3 * b * inten, 3)
+
+
+def zigzag_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Dải răng cưa neon: 3 đường zigzag chạy ngang trên và dưới thẻ, biên độ từng răng theo phổ."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale, extra=560)
+    N = 46
+    xs = np.linspace(-1, 1, N)
+    pos = np.abs(xs)
+    for layer, (col, lag) in enumerate((((255, 90, 170), 0), ((90, 220, 255), 2), ((255, 230, 90), 4))):
+        v = _eq_vals(bars, k, nb, pos, lag)
+        for side in (-1, 1):
+            y0 = R + side * (half + (40 + 26 * layer) * s)
+            pts = []
+            for i in range(N):
+                amp = (6 + 70 * v[i] + 12 * b * inten) * s * (1 if i % 2 else -1)
+                pts.append((R + xs[i] * (half + 480 * s), y0 + side * amp * 0.5 + amp * 0.5))
+            dl.line(pts, fill=col + (int(220 * eq_a * (1 - 0.2 * layer)),), width=max(2, int(3 * s)), joint="curve")
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 170, 220), 1.8 + 1.3 * b * inten, 3)
+
+
+def daisies_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Hoa cúc bung: hoa cúc trắng nhụy vàng nở ra từ mép thẻ, xoay chậm rồi trôi đi, nở to khi nhạc mạnh."""
+    def draw(dl, x, y, a, v, g, i, t, s, bb, qq):
+        r = (9 + 15 * v + 5 * bb) * s * g["sz"][i] * min(1.0, qq * 4)
+        rot = g["r0"][i] + t * g["w"][i] * 0.4
+        for j in range(8):
+            aa = rot + j * math.pi / 4
+            px, py = x + math.cos(aa) * r, y + math.sin(aa) * r
+            dl.ellipse([px - r * 0.42, py - r * 0.42, px + r * 0.42, py + r * 0.42], fill=(255, 255, 250, a))
+        dl.ellipse([x - r * 0.45, y - r * 0.45, x + r * 0.45, y + r * 0.45], fill=(255, 200, 60, a))
+    _ns_particles(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a, "_nsdaisy", 34, 44, draw, (255, 240, 200), rise=-40)
+
+
+def balloons_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Bóng bay: bóng nhiều màu có dây bay lên hai bên thẻ, phồng to theo phổ."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale, extra=460)
+    if not hasattr(sc, "_nsball"):
+        rng = np.random.default_rng(57)
+        sc._nsball = (rng.uniform(-1, 1, 26), rng.uniform(0, 1, 26), rng.uniform(0.6, 1.2, 26), rng.uniform(0, 1, 26), rng.uniform(0, 6.3, 26))
+    xs, ph, spd, hue, wph = sc._nsball
+    H2 = 2 * R
+    for i in range(26):
+        side = 1 if xs[i] >= 0 else -1
+        f = ((ph[i] + t * 0.07 * spd[i]) % 1.0)
+        y = H2 + 60 * s - f * (H2 + 120 * s)
+        x = R + side * (half + 50 * s + abs(xs[i]) * 330 * s) + math.sin(t * 1.3 + wph[i]) * 18 * s
+        v = float(_eq_vals(bars, k, nb, np.array([abs(xs[i])]))[0])
+        rx = (16 + 16 * v + 5 * b * inten) * s
+        ry = rx * 1.2
+        col = _hsv(hue[i], 0.55)
+        a = int(235 * eq_a * min(1.0, f * 6) * min(1.0, (1 - f) * 6))
+        dl.line([(x, y + ry), (x + math.sin(t * 2 + i) * 8 * s, y + ry + 60 * s)], fill=(255, 255, 255, a // 2), width=max(1, int(1.5 * s)))
+        dl.ellipse([x - rx, y - ry, x + rx, y + ry], fill=col + (a,))
+        dl.ellipse([x - rx * 0.45, y - ry * 0.6, x - rx * 0.1, y - ry * 0.2], fill=(255, 255, 255, a // 2))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 220, 230), 1.2 + 1.0 * b * inten, 2)
+
+
+def sparkler_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Que pháo bông: 3 đốm sáng chạy vòng quanh viền thẻ, kéo vệt đuôi và toé tia lửa, nhanh hơn khi nhạc mạnh."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    v_all = float(np.mean(_eq_vals(bars, k, nb, np.linspace(0, 1, 8))))
+    rng = np.random.default_rng(k)
+    for j in range(3):
+        head = t * 0.22 + j / 3
+        for q in range(40):
+            f = q / 40
+            th = (head - f * 0.12) * 2 * math.pi
+            ex, ey = _sq_xy(np.array([th]))
+            nr = math.hypot(ex[0], ey[0])
+            d = (26 + 40 * v_all) * s
+            x, y = R + ex[0] * half + ex[0] / nr * d, R + ey[0] * half + ey[0] / nr * d
+            rr = (7 - 6 * f + 4 * v_all) * s
+            col = (255, int(240 - 120 * f), int(200 - 180 * f))
+            dl.ellipse([x - rr, y - rr, x + rr, y + rr], fill=col + (int(250 * eq_a * (1 - f) ** 1.3),))
+            if q == 0:
+                for z in range(int(8 + 30 * v_all + 14 * b * inten)):
+                    aa = rng.uniform(0, 2 * math.pi); L = rng.uniform(15, 70 + 80 * v_all) * s
+                    dl.line([(x, y), (x + math.cos(aa) * L, y + math.sin(aa) * L)], fill=(255, 230, 160, int(220 * eq_a)), width=max(1, int(1.6 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (255, 210, 140), 2.0 + 1.4 * b * inten, 3)
+
+
+def gems_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Viên kim cương: hàng hình thoi lấp lánh xếp quanh thẻ, mỗi viên phồng và loé theo dải tần của nó."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale)
+    N = 36
+    th = np.arange(N) / N * 2 * math.pi
+    ex, ey = _sq_xy(th)
+    pos = np.abs((np.arange(N) / N + 0.25) % 1.0 - 0.5) * 2
+    v = 0.75 * _eq_vals(bars, k, nb, pos) + 0.25 * _eq_vals(bars, k, nb, pos, 1)
+    for i in range(N):
+        nr = math.hypot(ex[i], ey[i])
+        d = (40 + 50 * v[i] + 12 * b * inten) * s
+        x, y = R + ex[i] * half + ex[i] / nr * d, R + ey[i] * half + ey[i] / nr * d
+        h = (10 + 20 * v[i]) * s; w = h * 0.62
+        col = _hsv(0.52 + 0.12 * math.sin(i * 0.7 + t), 0.45)
+        a = int(235 * eq_a * (0.5 + 0.5 * v[i]))
+        dl.polygon([(x, y - h), (x + w, y), (x, y + h), (x - w, y)], fill=col + (a,))
+        dl.polygon([(x, y - h), (x + w * 0.5, y - h * 0.2), (x, y), (x - w * 0.5, y - h * 0.2)], fill=(255, 255, 255, a // 2))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (190, 240, 255), 1.7 + 1.3 * b * inten, 3)
+
+
+NS_EQ3 = {"cubes3d": cubes3d_eq, "zigzag": zigzag_eq, "daisies": daisies_eq, "balloons": balloons_eq,
+          "sparkler": sparkler_eq, "gems": gems_eq}
+NS_EQ.update(NS_EQ3)
+
+
 def embers_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
     """Sóng tàn lửa: tàn lửa cam đỏ liên tục bắn ra từ mép thẻ như đốm thuốc lá bị thổi, kéo vệt ngắn, bay lên và tàn
     dần; tốc độ và độ sáng theo phổ ở chỗ bắn ra, kick làm cả loạt bắn xa và loé. Mép thẻ có viền than hồng mảnh."""
@@ -4440,6 +5648,9 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     elif bgsrc == "caustic-sea":
         bg = caustic_sea_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
         sc.drift, sc.bg_pulse = 0.12, 0.3
+    elif bgsrc == "aurora-sky":
+        bg = aurora_sky_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
+        sc.drift, sc.bg_pulse = 0.08, 0.0
     elif bgsrc == "red-smoke":
         bg = red_smoke_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
         sc.drift, sc.bg_pulse = 0.1, 0.0  # nền giữ yên, không bừng theo nhạc
@@ -4481,6 +5692,8 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
         bg = bg.point(lambda v: int(v * cfg.get("background_dim", 0.55)))
     else:
         bg = marble_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
+    sc.drift = float(cfg.get("bg_drift", sc.drift))
+    sc.bg_pulse = float(cfg.get("bg_pulse", sc.bg_pulse))  # 0: nền không bừng theo nhạc
     # lưới chấm li ti phủ nền
     arr = np.asarray(bg, np.float32)
     if sc.atmos == "gold":
@@ -4545,6 +5758,8 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
         underwater_build(sc, cfg, W, H, s, cfg.get("seed", 7))
     if sc.atmos == "sheer":
         sheer_build(sc, cfg, W, H, s, cfg.get("seed", 7))
+    if sc.atmos == "aurora":
+        aurora_build(sc, cfg, W, H, s, cfg.get("seed", 7))
     if sc.atmos == "smokedrift":
         smokedrift_build(sc, cfg, W, H, s, cfg.get("seed", 7))
     if sc.atmos == "spotlight":
@@ -4578,6 +5793,8 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     sc.pos = {0: (int(535 * s), H // 2), 1: (W // 2, H // 2)}
     sc.layout_mode = cfg.get("layout", "auto")
     sc.intro_on = cfg.get("intro_anim", True)
+    sc.outro_on = cfg.get("outro_anim", sc.intro_on)  # nonstop dựng từng đoạn: chỉ đoạn cuối có outro
+    sc.extra_sw = [float(x) for x in cfg.get("extra_transitions", [])]  # mốc (giây) chạy chuyển cảnh, vd. ranh giới bài
     sc.intro_len = 4.8
     sc.outro_len = 4.0
     # chữ bên phải
@@ -4668,6 +5885,7 @@ def cl_schedule(sc):
         lay[ko:] = lay[ko]
     sc.cl_lay = lay
     sc.cl_sw = [k for k in range(1, n) if lay[k] != lay[k - 1]]
+    sc.cl_sw = sorted(set(sc.cl_sw + [int(x * fps) for x in getattr(sc, "extra_sw", [])]))
 
 
 def cl_warp(sc, im, kind, p):
@@ -4791,6 +6009,8 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
         underwater_render_back(sc, frame, t, k, b, inten, pulse)
     elif sc.atmos == "sheer":
         sheer_render_back(sc, frame, t, k, b, inten, pulse)
+    elif sc.atmos == "aurora":
+        aurora_render_back(sc, frame, t, k, b, inten, pulse)
     elif sc.atmos == "smokedrift":
         smokedrift_render_back(sc, frame, t, k, b, inten, pulse)
     elif sc.atmos == "spotlight":
@@ -4849,14 +6069,14 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     card = sc.card_full
     drop_u = None
     wipe_p = (1.0, 1.0, 1.0)
-    if intro and sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite"):
+    if intro and sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite", "frost", "bloom"):
         cx0, cy0 = W / 2, H / 2
         if t_in < 1.7:  # tia sáng quét từ trên xuống / giọt nước rơi rồi sóng loang làm thẻ hiện ra
             scan_r = ease_io((t_in - 0.2) / 1.4)
             if sc.intro_reveal == "drop":
                 scan_r = min(1.0, max(0.0, (t_in - 0.35) / 1.3))
                 drop_u = t_in / 0.35 if t_in < 0.35 else None
-            elif sc.intro_reveal in ("paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite"):  # nét cọ quét thẻ lên / thẻ cháy lộ ra
+            elif sc.intro_reveal in ("paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite", "frost", "bloom"):  # nét cọ quét thẻ lên / thẻ cháy lộ ra
                 scan_r = min(1.0, max(0.0, (t_in - 0.15) / 1.5))
             elif sc.intro_reveal == "wipe":  # kính mờ hiện ra rồi được lau dần
                 scan_r = ease_io((t_in - 0.3) / 1.35)
@@ -4911,7 +6131,7 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
         elif t_in < 2.0:
             card = sc.card_nt
     t_out = (getattr(sc, "k_last", 10 ** 9) - 1 - k) / fps
-    outro = sc.intro_on and t_out < sc.outro_len and not intro
+    outro = getattr(sc, "outro_on", sc.intro_on) and t_out < sc.outro_len and not intro
     text_a = 1.0
     reveal_src = (sc.rev_sharp, sc.rev_pix)
     if outro:
@@ -4929,7 +6149,7 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
             yaw, pitch = 14 * (1 - u), -7 * (1 - u)
         else:  # tan thành ô pixel / tia quét ngược lên (ngược intro)
             tx_, ty_ = W / 2, H / 2
-            if sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite"):
+            if sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite", "frost", "bloom"):
                 scan_r = max(0.0, t_out)
                 wipe_p = (1.0, min(1.0, t_out / 0.45), min(1.0, max(0.0, (t_out - 0.45) / 0.55)))
             else:
@@ -4942,16 +6162,18 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     dxs, dys = shake_xy(t, 5 * s * b * inten * (0.4 if sc.punch else 1.0))
     cx, cy = tx_ + dxs, ty_ + dys
 
-    if sc.atmos in ("rain-glass", "ink", "ember", "noir", "silk", "stars", "blinds", "smoke", "moonsky", "lamp", "underwater", "sheer", "spotlight", "smokedrift") and reveal is None and scan_r is None:
+    if sc.atmos in ("rain-glass", "ink", "ember", "noir", "silk", "stars", "blinds", "smoke", "moonsky", "lamp", "underwater", "sheer", "spotlight", "smokedrift", "aurora") and reveal is None and scan_r is None:
         amber_halo(sc, frame, cx, cy, scale, b, inten, min(1.0, 0.3 + eq_a))
     # sóng nhạc sọc hai bên thẻ
     if sc.eq_style == "scope" and reveal is None and scan_r is None and not intro and not outro:
         noir_shock(sc, frame, k, cx, cy, scale, pulse)
     if eq_a > 0.01 and sc.eq_style == "brush":  # dải cọ ở đáy, không phụ thuộc thẻ
         brush_eq(sc, frame, bars, k, lay, inten, eq_a)
-    elif eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style in ("bubbles", "pearls", "mirror", "veil", "chandelier", "glitter", "capsule", "bokeh", "flare", "keys", "notes", "tears", "slats", "heartbeat", "embers"):
-        {"slats": slats_eq, "heartbeat": heartbeat_eq, "embers": embers_eq, "keys": keys_eq, "notes": notes_eq, "tears": tears_eq, "capsule": capsule_eq, "bokeh": bokeh_eq, "flare": flare_eq, "bubbles": bubbles_eq, "pearls": pearls_eq, "mirror": mirror_eq, "veil": veil_eq, "chandelier": chandelier_eq,
+    elif eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style in ("bubbles", "pearls", "mirror", "veil", "chandelier", "glitter", "capsule", "bokeh", "flare", "keys", "notes", "tears", "slats", "heartbeat", "embers", "icicles", "snowflakes", "auroraring", "petals", "hearts", "lilypad"):
+        {"petals": petals_eq, "hearts": hearts_eq, "lilypad": lilypad_eq, "icicles": icicles_eq, "snowflakes": snowflakes_eq, "auroraring": auroraring_eq, "slats": slats_eq, "heartbeat": heartbeat_eq, "embers": embers_eq, "keys": keys_eq, "notes": notes_eq, "tears": tears_eq, "capsule": capsule_eq, "bokeh": bokeh_eq, "flare": flare_eq, "bubbles": bubbles_eq, "pearls": pearls_eq, "mirror": mirror_eq, "veil": veil_eq, "chandelier": chandelier_eq,
          "glitter": glitter_eq}[sc.eq_style](sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a)
+    elif eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style in NS_EQ:  # bộ sóng nonstop
+        NS_EQ[sc.eq_style](sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a)
     elif eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style == "swarm":  # đom đóm bay quanh thẻ
         swarm_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a)
     elif eq_a > 0.01 and reveal is None and scan_r is None and sc.eq_style in ("rays", "rings"):  # tia / vòng lan quanh thẻ
@@ -5013,6 +6235,10 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
         wipe_card(sc, frame, card, cx, cy, *wipe_p)
     elif scan_r is not None and sc.intro_reveal == "blinds":
         blinds_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
+    elif scan_r is not None and sc.intro_reveal == "bloom":
+        bloom_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
+    elif scan_r is not None and sc.intro_reveal == "frost":
+        frost_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
     elif scan_r is not None and sc.intro_reveal == "ignite":
         ignite_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
     elif scan_r is not None and sc.intro_reveal == "stagelight":
@@ -5136,6 +6362,10 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
             p = 1 - abs(k - sw) / half_w
             if sc.transition == "glitch":
                 im = cl_glitch(sc, im, p * p * (3 - 2 * p), k)
+            elif sc.transition == "petalwind":
+                im = cl_petalwind(sc, im, p * p * (3 - 2 * p), k)
+            elif sc.transition == "freeze":
+                im = cl_freeze(sc, im, p * p * (3 - 2 * p), k)
             elif sc.transition == "smolder":
                 im = cl_smolder(sc, im, p * p * (3 - 2 * p), k)
             elif sc.transition == "dimout":

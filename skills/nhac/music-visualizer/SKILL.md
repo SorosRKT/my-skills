@@ -248,7 +248,7 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
    dùng muốn); chỉ đoạn có vocal mới chạy chữ.
 6. Giao file: crf 16, cắt 400 MB, kiểm md5; báo giờ theo giờ Việt Nam. Cắt đúng tên mà `ghep.bat` của người dùng
    nhận: `split -b 400M -d -a 1 <tên>.mp4 <tên>.mp4.part` → `<tên>.mp4.part0`, `.part1`… (đuôi `.0/.1` thì bat không ghép).
-   Chỉ gửi các phần video; người dùng đã có sẵn `ghep.bat`, không gửi lại.
+   Chỉ gửi các phần video; người dùng đã có sẵn `ghep.bat`, không gửi lại. Từ 15/12/2026 người dùng dùng bản `ghep.bat` ghép được tới 99 phần; bản cũ chỉ ghép 3 phần (part0–part2), nên nếu người dùng báo file ghép bị thiếu thì hỏi họ đã thay bản mới chưa.
 
 ## Chung (mọi kiểu)
 
