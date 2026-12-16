@@ -36,6 +36,7 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `card-lyrics` + `"theme": "gold-curtain"` | `examples/preview-card-lyrics-gold-curtain.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "piano-stage"` | `examples/preview-card-lyrics-piano-stage.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "ember-noir"` | `examples/preview-card-lyrics-ember-noir.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "meteor-storm"` | `examples/preview-card-lyrics-meteor-storm.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "steel-light"` | `examples/preview-card-lyrics-steel-light.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 | `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
@@ -170,6 +171,11 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     kéo vệt, bay lên tắt dần**, viền than hồng); `"punch_text": false` (**chỉ thẻ ảnh giật theo kick, cột tên bài + lời
     đứng yên**); intro `ignite` (vòng cháy lan từ tâm làm thẻ hiện ra; outro thu về); chuyển cảnh `smolder` (khói đỏ
     cuộn ngang). Sóng thử khác cùng tông: `slats` (thanh sáng nan rèm từ 2 cạnh), `heartbeat` (đường điện tim quanh thẻ).
+  - `"meteor-storm"` (ảnh bìa đỏ/navy; bài chia tay "nắng và bão"): nền `sun-storm` (trái mây giông xanh tím, phải
+    hoàng hôn cam, **giữ yên, không bừng theo nhạc**), atmosphere `none`; sóng `meteors` (**mưa sao băng chéo từ trên
+    phải xuống quanh thẻ, đuôi thon từ trắng sang xanh/cam, quầng mờ dưới đuôi, đầu loé 4 cánh nhỏ, bụi sáng rơi theo**,
+    không bay qua cột chữ); `"punch_text": false`; intro `meteor` (sao băng lao vào giữa, loé sáng, vòng sáng lan làm
+    thẻ hiện; outro thẻ tan thành bụi sao trôi chéo); chuyển cảnh `starfall` (sao băng lớn lao chéo cả khung).
   - Sóng gắn thẻ khác có sẵn: `bubbles`, `mirror`, `veil`, `chandelier`, `capsule`, `bokeh`, `flare`, `keys`, `tears`.
   - `"bounce"` (mặc định 1.0; các theme trên dùng 2.4): độ nảy thẻ theo nhạc. Người dùng thích nảy mạnh, có
     animation rõ; khi duyệt sóng gửi clip 6 giây (`start`/`duration`, `"intro_anim": false`) thay vì ảnh tĩnh.
