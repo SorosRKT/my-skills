@@ -37,6 +37,7 @@ Người dùng tự làm nhạc; skill này chỉ dựng phần hình. Dựng t�
 | `card-lyrics` + `"theme": "piano-stage"` | `examples/preview-card-lyrics-piano-stage.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "ember-noir"` | `examples/preview-card-lyrics-ember-noir.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "meteor-storm"` | `examples/preview-card-lyrics-meteor-storm.jpg` | `examples/config-card-lyrics.json` + `theme` |
+| `card-lyrics` + `"theme": "rain-wall"` | `examples/preview-card-lyrics-rain-wall.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `card-lyrics` + `"theme": "steel-light"` | `examples/preview-card-lyrics-steel-light.jpg` | `examples/config-card-lyrics.json` + `theme` |
 | `wide-karaoke` | `examples/preview-wide-karaoke.jpg` | `examples/config-wide-karaoke.json` |
 | `wide-karaoke` + `"theme": "rose-mirror"` (ảnh dọc tự ghép ngang) | `examples/preview-wide-karaoke-rose-mirror.jpg` | `examples/config-wide-karaoke.json` + `theme` |
@@ -176,6 +177,11 @@ thì thêm vào `make_video.py` như một `style` mới, không tạo skill m�
     phải xuống quanh thẻ, đuôi thon từ trắng sang xanh/cam, quầng mờ dưới đuôi, đầu loé 4 cánh nhỏ, bụi sáng rơi theo**,
     không bay qua cột chữ); `"punch_text": false`; intro `meteor` (sao băng lao vào giữa, loé sáng, vòng sáng lan làm
     thẻ hiện; outro thẻ tan thành bụi sao trôi chéo); chuyển cảnh `starfall` (sao băng lớn lao chéo cả khung).
+  - `"rain-wall"` (ảnh bìa navy đêm; bài buồn có mưa): nền `rain-wall` (tường đêm xám xanh có nét chữ viết mờ, mưa rơi
+    nhẹ, ánh xanh lạnh góc trên phải, **giữ yên, không bừng theo nhạc**), atmosphere `none`; sóng `glassrain` (**cột mưa
+    sáng hai bên thẻ, mỗi cột một dải phổ, mưa rơi nhanh/dài/sáng hơn khi tần số đó mạnh, chân cột có gợn nước loé theo
+    kick**); `"punch_text": false`; intro `rainwash` (mưa trút xuống, thẻ hiện dần từ trên xuống theo mép nước nhỏ giọt;
+    outro thẻ bị mưa rửa trôi từ trên xuống); chuyển cảnh `rainsheet` (màn mưa dày quét ngang khung, khung tối xanh, nhoè dọc).
   - Sóng gắn thẻ khác có sẵn: `bubbles`, `mirror`, `veil`, `chandelier`, `capsule`, `bokeh`, `flare`, `keys`, `tears`.
   - `"bounce"` (mặc định 1.0; các theme trên dùng 2.4): độ nảy thẻ theo nhạc. Người dùng thích nảy mạnh, có
     animation rõ; khi duyệt sóng gửi clip 6 giây (`start`/`duration`, `"intro_anim": false`) thay vì ảnh tĩnh.

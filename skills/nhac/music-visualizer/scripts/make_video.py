@@ -1128,6 +1128,9 @@ CL_THEMES = {
     # sao băng nắng-bão (bài "Không Ai Nói Chia Tay x Hứa Đợi Nhưng Chẳng Tới"): trái mây giông xanh, phải hoàng hôn cam
     # (giữ yên); mưa sao băng chéo quanh thẻ, đuôi trắng sang xanh/cam; chỉ thẻ giật; intro sao băng lao vào thẻ rồi
     # vòng sáng lan làm thẻ hiện, outro thẻ tan thành bụi sao; chuyển cảnh sao băng lao chéo cả khung
+    "rain-wall": {"background": "rain-wall", "atmosphere": "none", "eq_style": "glassrain", "transition": "rainsheet",
+                  "intro_reveal": "rainwash", "accent": "#a9c4ff", "glow": "#ffffff", "punch": True, "punch_text": False,
+                  "bounce": 2.4, "fx": {"rgb_split": 0, "flash": 0.0}},
     "meteor-storm": {"background": "sun-storm", "atmosphere": "none", "eq_style": "meteors", "transition": "starfall",
                      "intro_reveal": "meteor", "accent": "#ffb07a", "glow": "#ffffff", "punch": True, "punch_text": False,
                      "bounce": 2.4, "fx": {"rgb_split": 0, "flash": 0.0}},
@@ -3978,6 +3981,40 @@ def cl_smolder(sc, im, p, k):
     return Image.blend(out.convert("RGB"), Image.new("RGB", (W, H), (255, 140, 80)), 0.12 * fl * p)
 
 
+def rain_wall_bg(W, H, seed):
+    """Nền tường đêm mưa (bài "Trót Tin Vào Lời Hứa"): tường xám xanh sần, nét chữ viết mờ trên tường, mưa rơi chéo nhẹ,
+    góc trên phải có ánh xanh lạnh; viền tối. Tĩnh, không bừng theo nhạc."""
+    rng = np.random.default_rng(2525 + seed - 7)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    u, v = xx / W, yy / H
+    s = H / 1260.0
+
+    def noise(scl, octv, sd):
+        r = np.random.default_rng(sd + seed - 7)
+        n = np.zeros((H // 4, W // 4), np.float32)
+        for o in range(octv):
+            g = r.random((max(2, int(scl * 2 ** o * H / W)), max(2, int(scl * 2 ** o)))).astype(np.float32)
+            n += np.asarray(Image.fromarray((g * 255).astype(np.uint8)).resize((W // 4, H // 4), Image.BICUBIC), np.float32) / 255 / (2 ** o)
+        n = (n - n.min()) / (n.max() - n.min())
+        return np.asarray(Image.fromarray((n * 255).astype(np.uint8)).resize((W, H), Image.BICUBIC), np.float32) / 255
+
+    vig = 1 - 0.6 * ((u - 0.45) ** 2 + (v - 0.5) ** 2) * 2.2
+    wall = np.array([18, 20, 28]) + np.array([22, 24, 30]) * noise(7, 5, 253)[..., None] + np.array([10, 10, 12]) * noise(20, 3, 254)[..., None]
+    im = Image.fromarray(np.clip(wall, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im, "RGBA")
+    for i in range(40):
+        x, y, L = rng.uniform(0, W), rng.uniform(0, H), rng.uniform(80, 320) * s
+        pts = [(x + q * 6 * s, y + math.sin(q * 0.9 + rng.uniform(0, 0.5)) * rng.uniform(4, 12) * s) for q in range(int(L / (6 * s)))]
+        if len(pts) > 1:
+            d.line(pts, fill=(200, 205, 215, int(rng.uniform(15, 45))), width=max(1, int(2 * s)))
+    for i in range(800):
+        x, y, L = rng.uniform(0, W), rng.uniform(0, H), rng.uniform(25, 80) * s
+        d.line([(x, y), (x - L * 0.12, y + L)], fill=(160, 185, 230, int(rng.uniform(20, 70))), width=1)
+    a = np.asarray(im.filter(ImageFilter.GaussianBlur(0.8 * s)), np.float32)
+    a += np.array([40, 60, 110]) * np.exp(-np.hypot((u - 0.8) * W / H, v - 0.15) / 0.3)[..., None] * 0.6
+    return Image.fromarray(np.clip(a * vig[..., None], 0, 255).astype(np.uint8))
+
+
 def sun_storm_bg(W, H, seed):
     """Nền nắng và bão (bài "Không Ai Nói Chia Tay"): trái mây giông xanh tím có ánh chớp mờ, phải hoàng hôn cam hồng,
     chuyển mượt ở giữa; hạt nhiễu nhẹ, viền tối. Tĩnh, không bừng theo nhạc."""
@@ -4850,6 +4887,84 @@ def cl_starfall(sc, im, p, k):
         dl.ellipse([x - rr, y - rr, x + rr, y + rr], fill=(255, 255, 255, a))
     sm = lay_.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(6))
     out.alpha_composite(sm.resize((W, H), Image.BILINEAR))
+    out.alpha_composite(lay_)
+    return out.convert("RGB")
+
+
+def rainwash_card(sc, frame, card, cx, cy, r, t, out=False):
+    """Intro: mưa trút xuống thẻ, thẻ hiện dần từ trên xuống theo mép nước nhỏ giọt, vệt mưa sáng chạy dọc thẻ.
+    Outro (out=True, r: 1 → 0): thẻ bị mưa rửa trôi từ trên xuống, mép chảy giọt, còn lại vệt mưa rồi tắt."""
+    q = max(0.0, min(1.0, r))
+    ee = q * q * (3 - 2 * q)
+    s = sc.s
+    w, h = card.size
+    W, H = frame.size
+    if not hasattr(sc, "_rwnoise"):
+        rg = np.random.default_rng(77)
+        drip = np.asarray(Image.fromarray((rg.random((1, w // 10 + 1)) * 255).astype(np.uint8)).resize((w, 1), Image.BICUBIC), np.float32)[0] / 255
+        sc._rwnoise = (drip ** 3, rg.uniform(0, 1, (90, 4)))
+    drip, rd = sc._rwnoise
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    edge = ee * (h * 1.35) - drip[None, :] * h * 0.35 * (1 - ee * 0.6)
+    m = np.clip((edge - yy) / (8 * s), 0, 1)
+    if out:
+        m = np.where(yy < ((1 - ee) * h * 1.35 - drip[None, :] * h * 0.35), 0, 1).astype(np.float32) * np.clip(ee * 3, 0, 1)
+    piece = card.copy()
+    al = np.asarray(piece.getchannel("A")).astype(np.float32) * m
+    piece.putalpha(Image.fromarray(al.astype(np.uint8), "L"))
+    px, py = int(cx - w / 2), int(cy - h / 2)
+    frame.alpha_composite(piece, (px, py))
+    lay_ = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    vis = (1 - ee) if not out else ee * (1 - ee) * 4
+    vis = max(vis, 0.0)
+    if vis > 0.02:
+        for i in range(90):
+            x = px + rd[i, 0] * w * 1.2 - w * 0.1
+            qq = (t * (1.6 + rd[i, 1]) + rd[i, 2]) % 1.0
+            y = py - h * 0.2 + qq * h * 1.4
+            L = (60 + 120 * rd[i, 3]) * s
+            a = int(230 * vis * min(1.0, qq * 5) * min(1.0, (1 - qq) * 5))
+            dl.line([(x, y - L), (x, y)], fill=(215, 230, 255, a), width=max(1, int(2 * s)))
+    # vệt sáng mép nước
+    if 0.02 < ee < 0.98:
+        ey = py + (ee if not out else 1 - ee) * h * 1.35 - h * 0.15
+        for xq in range(0, w, max(2, int(6 * s))):
+            yy0 = ey - drip[xq] * h * 0.35 * (1 - ee * 0.6)
+            dl.ellipse([px + xq - 3 * s, yy0 - 3 * s, px + xq + 3 * s, yy0 + 3 * s], fill=(235, 245, 255, int(150 * (1 - abs(ee - 0.5) * 2) + 40)))
+    _tint_glow(frame, lay_, 0, 0, (180, 205, 255), 2.0, 4)
+
+
+def cl_rainsheet(sc, im, p, k):
+    """Chuyển cảnh màn mưa: một màn mưa dày quét ngang khung từ trái sang phải, khung tối xanh và nhoè dọc theo vệt mưa."""
+    if p < 0.02:
+        return im
+    W, H = sc.W, sc.H
+    s = sc.s
+    pos = 0.0
+    for s0 in sc.cl_sw:
+        if abs(k - s0) < int(0.4 * sc.fps):
+            pos = (k - s0) / (0.4 * sc.fps)
+            break
+    fx = (pos + 1) / 2
+    sm = im.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.BoxBlur(0)).resize((W // 4, H // 16)).resize((W, H), Image.BILINEAR)
+    out = Image.blend(im, sm, 0.45 * p)
+    out = Image.blend(out, Image.new("RGB", (W, H), (14, 22, 44)), 0.35 * p).convert("RGBA")
+    lay_ = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    dl = ImageDraw.Draw(lay_)
+    rng = np.random.default_rng(555)
+    cxs = -W * 0.3 + fx * W * 1.6
+    for i in range(420):
+        x = cxs + rng.normal(0, W * 0.16)
+        y = rng.uniform(-0.1, 1.1) * H + (k % 30) * 40 * s * rng.uniform(0.6, 1.2)
+        y = (y % (H * 1.2)) - H * 0.1
+        L = rng.uniform(40, 140) * s
+        a = int(255 * p * rng.uniform(0.3, 1.0) * math.exp(-((x - cxs) / (W * 0.22)) ** 2))
+        if a < 8:
+            continue
+        dl.line([(x, y - L), (x - L * 0.08, y)], fill=(215, 230, 255, a), width=max(1, int(rng.uniform(1, 3) * s)))
+    g = lay_.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(4))
+    out.alpha_composite(g.resize((W, H), Image.BILINEAR))
     out.alpha_composite(lay_)
     return out.convert("RGB")
 
@@ -6431,6 +6546,123 @@ NS_EQ_STORM3 = {"sunbeams": sunbeams_eq, "meteors": meteors_eq, "feathers": feat
 NS_EQ.update(NS_EQ_STORM3)
 
 
+# ===== Sóng bài Trót Tin Vào Lời Hứa (tường mưa) =====
+def dripbars_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Thanh nhỏ giọt: vạch mảnh trắng xanh mọc ra từ 4 cạnh thẻ dài theo phổ, đầu vạch có giọt nước sáng,
+    khi nhạc mạnh giọt rơi khỏi đầu vạch xuống dưới rồi tan."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale, extra=420)
+    N = 64
+    th = np.arange(N) / N * 2 * math.pi
+    ex, ey = _sq_xy(th)
+    nrm = np.hypot(ex, ey)
+    pos = np.abs(((th / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.7 * _eq_vals(bars, k, nb, pos) + 0.3 * _eq_vals(bars, k, nb, pos, 1)
+    if not hasattr(sc, "_nsdrip"):
+        sc._nsdrip = np.random.default_rng(91).uniform(0, 1, N)
+    ph = sc._nsdrip
+    for i in range(N):
+        bx, by = R + ex[i] * half, R + ey[i] * half
+        if lay == 0 and bx - R > half * 0.95:
+            continue
+        ux, uy = ex[i] / nrm[i], ey[i] / nrm[i]
+        vv = min(1.0, v[i] * 1.3)
+        L = (14 + 190 * vv + 40 * b * inten) * s
+        tx, ty = bx + ux * L, by + uy * L
+        a = int(255 * eq_a * (0.45 + 0.55 * vv))
+        dl.line([(bx, by), (tx, ty)], fill=(225, 235, 255, int(a * 0.9)), width=max(1, int(2 * s)))
+        r = (2.5 + 3.5 * vv) * s
+        dl.ellipse([tx - r, ty - r * 0.9, tx + r, ty + r * 1.3], fill=(240, 248, 255, a))
+        q = (t * 0.9 + ph[i]) % 1.0
+        if vv > 0.35:
+            fy = ty + q * q * 160 * s
+            fa = int(a * (1 - q) * vv)
+            rr = r * (1 - 0.5 * q)
+            dl.line([(tx, fy - rr * 3), (tx, fy)], fill=(200, 220, 255, int(fa * 0.5)), width=max(1, int(2 * s)))
+            dl.ellipse([tx - rr, fy - rr, tx + rr, fy + rr * 1.4], fill=(235, 245, 255, fa))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (170, 200, 255), 1.4 + 1.0 * b * inten, 4)
+
+
+def chalklines_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Nét phấn viết tường: nét phấn trắng run tay vẽ toả ra từ mép thẻ như chữ viết vội lên tường,
+    dài và đậm theo phổ, nét cũ mờ dần để lại vệt bụi phấn."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale, extra=440)
+    N = 40
+    th = np.arange(N) / N * 2 * math.pi + 0.03
+    ex, ey = _sq_xy(th)
+    nrm = np.hypot(ex, ey)
+    pos = np.abs(((th / (2 * math.pi)) + 0.25) % 1.0 - 0.5) * 2
+    v = 0.6 * _eq_vals(bars, k, nb, pos) + 0.4 * _eq_vals(bars, k, nb, pos, 2)
+    if not hasattr(sc, "_nschalk"):
+        rg = np.random.default_rng(93)
+        sc._nschalk = (rg.uniform(0, 100, (N, 3)), rg.uniform(0.6, 1.3, N), rg.uniform(0, 1, (N, 60, 2)))
+    seed, sz, dust = sc._nschalk
+    tq = int(t * 6)
+    for i in range(N):
+        bx, by = R + ex[i] * (half + 6 * s), R + ey[i] * (half + 6 * s)
+        if lay == 0 and bx - R > half * 0.95:
+            continue
+        ux, uy = ex[i] / nrm[i], ey[i] / nrm[i]
+        vv = min(1.0, v[i] * 1.35)
+        L = (20 + 230 * vv + 50 * b * inten) * s * sz[i]
+        a = int(255 * eq_a * (0.35 + 0.65 * vv))
+        pts = []
+        M = 10
+        for j in range(M + 1):
+            f = j / M
+            jit = (math.sin(f * 11 + seed[i, 0] + tq * 0.7) * 0.6 + math.sin(f * 23 + seed[i, 1]) * 0.4) * 9 * s * f
+            pts.append((bx + ux * L * f - uy * jit, by + uy * L * f + ux * jit))
+        w = max(2, int((3 + 3 * vv) * s))
+        dl.line(pts, fill=(250, 250, 245, a), width=w)
+        for j in range(int(6 + 14 * vv)):
+            f, o = dust[i, j]
+            px, py = pts[int(f * M)]
+            px += (o - 0.5) * 14 * s; py += (dust[i, j + 20, 0] - 0.5) * 14 * s
+            rr = 1.1 * s
+            dl.ellipse([px - rr, py - rr, px + rr, py + rr], fill=(240, 240, 235, int(a * 0.5)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (230, 230, 225), 1.2 + 1.0 * b * inten, 3)
+
+
+def glassrain_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
+    """Màn mưa sáng: các cột mưa thẳng đứng hai bên và trên dưới thẻ, mỗi cột là một dải phổ, vệt mưa rơi
+    nhanh hơn, dài và sáng hơn khi tần số đó mạnh; chân cột có gợn nước loé theo kick."""
+    s, t, nb, b, half, R, lay_, dl = _ns_base(sc, k, bars, scale, extra=520)
+    C = 44
+    if not hasattr(sc, "_nsglr"):
+        rg = np.random.default_rng(95)
+        sc._nsglr = (rg.uniform(0, 1, (C, 4)), rg.uniform(0.8, 1.25, C))
+    ph, sp = sc._nsglr
+    xs = np.linspace(-1.9, 1.9, C)
+    pos = np.abs(xs) / 1.9
+    v = 0.7 * _eq_vals(bars, k, nb, pos) + 0.3 * _eq_vals(bars, k, nb, pos, 1)
+    top, bot = R - half * 1.55, R + half * 1.45
+    for i in range(C):
+        x = R + xs[i] * half
+        if abs(xs[i]) < 1.08:
+            continue
+        if lay == 0 and xs[i] > 1.08:
+            if xs[i] > 1.6:
+                continue
+        vv = min(1.0, v[i] * 1.4)
+        a0 = eq_a * (0.3 + 0.7 * vv)
+        for j in range(4):
+            q = (t * (0.55 + 0.9 * vv) * sp[i] + ph[i, j]) % 1.0
+            y = top + (bot - top) * q
+            L = (40 + 160 * vv) * s
+            a = int(255 * a0 * min(1.0, q * 5) * min(1.0, (1 - q) * 5))
+            dl.line([(x, y - L), (x, y)], fill=(160, 195, 255, int(a * 0.3)), width=max(3, int(6 * s)))
+            dl.line([(x, y - L), (x, y)], fill=(230, 240, 255, a), width=max(1, int(2 * s)))
+        rw = (10 + 26 * vv + 18 * b * inten) * s
+        ra = int(255 * a0 * 0.8)
+        dl.ellipse([x - rw, bot - rw * 0.28, x + rw, bot + rw * 0.28], outline=(210, 228, 255, ra), width=max(1, int(2 * s)))
+        rw2 = rw * 0.5
+        dl.ellipse([x - rw2, bot - rw2 * 0.28, x + rw2, bot + rw2 * 0.28], outline=(235, 245, 255, ra), width=max(1, int(2 * s)))
+    _tint_glow(frame, lay_, int(cx - R), int(cy - R), (175, 205, 255), 2.4 + 1.6 * b * inten, 5)
+
+
+NS_EQ_RAIN25 = {"dripbars": dripbars_eq, "chalklines": chalklines_eq, "glassrain": glassrain_eq}
+NS_EQ.update(NS_EQ_RAIN25)
+
+
 def embers_eq(sc, frame, bars, k, cx, cy, scale, lay, inten, eq_a):
     """Sóng tàn lửa: tàn lửa cam đỏ liên tục bắn ra từ mép thẻ như đốm thuốc lá bị thổi, kéo vệt ngắn, bay lên và tàn
     dần; tốc độ và độ sáng theo phổ ở chỗ bắn ra, kick làm cả loạt bắn xa và loé. Mép thẻ có viền than hồng mảnh."""
@@ -6651,6 +6883,9 @@ def build_cardlyrics_scene(cfg, W, H, fps, n_frames):
     elif bgsrc == "caustic-sea":
         bg = caustic_sea_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
         sc.drift, sc.bg_pulse = 0.12, 0.3
+    elif bgsrc == "rain-wall":
+        bg = rain_wall_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
+        sc.drift, sc.bg_pulse = 0.1, 0.0  # nền giữ yên, không bừng theo nhạc
     elif bgsrc == "sun-storm":
         bg = sun_storm_bg(W + 2 * m, H + 2 * m, cfg.get("seed", 7))
         sc.drift, sc.bg_pulse = 0.1, 0.0  # nền giữ yên, không bừng theo nhạc
@@ -7075,14 +7310,14 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
     card = sc.card_full
     drop_u = None
     wipe_p = (1.0, 1.0, 1.0)
-    if intro and sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite", "frost", "bloom", "meteor"):
+    if intro and sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite", "frost", "bloom", "meteor", "rainwash"):
         cx0, cy0 = W / 2, H / 2
         if t_in < 1.7:  # tia sáng quét từ trên xuống / giọt nước rơi rồi sóng loang làm thẻ hiện ra
             scan_r = ease_io((t_in - 0.2) / 1.4)
             if sc.intro_reveal == "drop":
                 scan_r = min(1.0, max(0.0, (t_in - 0.35) / 1.3))
                 drop_u = t_in / 0.35 if t_in < 0.35 else None
-            elif sc.intro_reveal in ("paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite", "frost", "bloom", "meteor"):  # nét cọ quét thẻ lên / thẻ cháy lộ ra
+            elif sc.intro_reveal in ("paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite", "frost", "bloom", "meteor", "rainwash"):  # nét cọ quét thẻ lên / thẻ cháy lộ ra
                 scan_r = min(1.0, max(0.0, (t_in - 0.15) / 1.5))
             elif sc.intro_reveal == "wipe":  # kính mờ hiện ra rồi được lau dần
                 scan_r = ease_io((t_in - 0.3) / 1.35)
@@ -7155,7 +7390,7 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
             yaw, pitch = 14 * (1 - u), -7 * (1 - u)
         else:  # tan thành ô pixel / tia quét ngược lên (ngược intro)
             tx_, ty_ = W / 2, H / 2
-            if sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite", "frost", "bloom", "meteor"):
+            if sc.intro_reveal in ("scan", "drop", "wipe", "paint", "burn", "spot", "blinds", "focus", "surface", "curtain", "stagelight", "ignite", "frost", "bloom", "meteor", "rainwash"):
                 scan_r = max(0.0, t_out)
                 wipe_p = (1.0, min(1.0, t_out / 0.45), min(1.0, max(0.0, (t_out - 0.45) / 0.55)))
             else:
@@ -7245,6 +7480,8 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
         bloom_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
     elif scan_r is not None and sc.intro_reveal == "meteor":
         meteor_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
+    elif scan_r is not None and sc.intro_reveal == "rainwash":
+        rainwash_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
     elif scan_r is not None and sc.intro_reveal == "frost":
         frost_card(sc, frame, card, cx, cy, scan_r, t, out=outro)
     elif scan_r is not None and sc.intro_reveal == "ignite":
@@ -7374,6 +7611,8 @@ def render_cardlyrics_frame(sc, k, bars, env, pulse):
                 im = cl_petalwind(sc, im, p * p * (3 - 2 * p), k)
             elif sc.transition == "starfall":
                 im = cl_starfall(sc, im, p * p * (3 - 2 * p), k)
+            elif sc.transition == "rainsheet":
+                im = cl_rainsheet(sc, im, p * p * (3 - 2 * p), k)
             elif sc.transition == "freeze":
                 im = cl_freeze(sc, im, p * p * (3 - 2 * p), k)
             elif sc.transition == "smolder":
